@@ -134,6 +134,9 @@ class MedicalRecord(db.Model):
     buccal_fossa = db.Column(db.String(50))  # 颊窝：无/明显
     joint_examination = db.Column(db.Text)  # 关节检查
     
+    # OCR识别结果（JSON格式，存储所有图片的OCR文本）
+    ocr_results = db.Column(db.Text)  # JSON字符串：存储OCR识别结果
+    
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     

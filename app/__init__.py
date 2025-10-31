@@ -47,6 +47,19 @@ def create_app():
     
     with app.app_context():
         db.create_all()
+        
+        # 预加载OCR引擎（避免首次请求延迟）
+        # 注意：在多进程环境下（Gunicorn），每个worker会单独初始化一次
+        try:
+            from app.ocr_utils import init_ocr
+            print("[启动] 预加载OCR引擎...")
+            ocr_engine = init_ocr()
+            if ocr_engine:
+                print("[启动] ✅ OCR引擎预加载完成")
+            else:
+                print("[启动] ⚠️ OCR引擎预加载失败（可能未安装EasyOCR）")
+        except Exception as e:
+            print(f"[启动] ⚠️ OCR预加载出错（不影响应用启动）: {type(e).__name__}: {e}")
     
     return app
 

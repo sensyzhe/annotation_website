@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}病人详情 - #{{ patient.id }}{% endblock %}
+{% block title %}病人详情 - {{ patient.patient_id }}{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -19,7 +19,7 @@
 
 {% block content %}
 <div class="container mt-4">
-    <h2><i class="bi bi-person"></i> 病人 #{{ patient.id }}
+    <h2><i class="bi bi-person"></i> 病人 ID: {{ patient.patient_id }}
         {% if patient.status == 'completed' %}<span class="badge bg-success">已完成</span>
         {% elif patient.status == 'in_progress' %}<span class="badge bg-info">标注中</span>
         {% else %}<span class="badge bg-warning">待标注</span>{% endif %}
@@ -87,7 +87,7 @@
                         </div>
                     {% else %}
                         <!-- 兼容旧数据：只有单张图片 -->
-                        <img src="{{ url_for('static', filename=patient.medical_record.image_path) }}" class="img-fluid mb-3" alt="病历">
+                    <img src="{{ url_for('static', filename=patient.medical_record.image_path) }}" class="img-fluid mb-3" alt="病历">
                     {% endif %}
                     
                     {% if patient.medical_record.is_completed %}

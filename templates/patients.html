@@ -37,51 +37,57 @@
     </div>
     {% endif %}
     
-    <ul class="nav nav-tabs mb-3">
-        {% set first_active = False %}
+    <ul class="nav nav-tabs mb-3" role="tablist">
+        {% set tab_index = 0 %}
         {% if current_user.role in ['annotator','admin'] %}
         <li class="nav-item">
-            <button class="nav-link {% if not first_active %}active{% set first_active = True %}{% endif %}" data-bs-toggle="tab" data-bs-target="#pending-medical">
+            <button class="nav-link {% if tab_index == 0 %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#pending-medical" role="tab" aria-selected="{% if tab_index == 0 %}true{% else %}false{% endif %}">
                 待标注病历 <span class="badge bg-warning">{{ pending_medical_records|length }}</span>
             </button>
         </li>
+        {% set tab_index = tab_index + 1 %}
         <li class="nav-item">
-            <button class="nav-link {% if not first_active %}active{% set first_active = True %}{% endif %}" data-bs-toggle="tab" data-bs-target="#pending-oral">
+            <button class="nav-link {% if tab_index == 0 %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#pending-oral" role="tab" aria-selected="{% if tab_index == 0 %}true{% else %}false{% endif %}">
                 待标注口腔图片 <span class="badge bg-info">{{ pending_oral_images|length }}</span>
             </button>
         </li>
+        {% set tab_index = tab_index + 1 %}
         <li class="nav-item">
-            <button class="nav-link {% if not first_active %}active{% set first_active = True %}{% endif %}" data-bs-toggle="tab" data-bs-target="#my-annotated">
+            <button class="nav-link {% if tab_index == 0 %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#my-annotated" role="tab" aria-selected="{% if tab_index == 0 %}true{% else %}false{% endif %}">
                 我的标注 <span class="badge bg-success">{{ my_annotated_count }}</span>
             </button>
         </li>
+        {% set tab_index = tab_index + 1 %}
         <li class="nav-item">
-            <button class="nav-link {% if not first_active %}active{% set first_active = True %}{% endif %}" data-bs-toggle="tab" data-bs-target="#rejected-items">
+            <button class="nav-link {% if tab_index == 0 %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#rejected-items" role="tab" aria-selected="{% if tab_index == 0 %}true{% else %}false{% endif %}">
                 未通过审核 <span class="badge bg-danger">{{ rejected_count }}</span>
             </button>
         </li>
+        {% set tab_index = tab_index + 1 %}
         {% endif %}
         {% if current_user.role in ['uploader','admin'] %}
         <li class="nav-item">
-            <button class="nav-link {% if not first_active %}active{% set first_active = True %}{% endif %}" data-bs-toggle="tab" data-bs-target="#my-uploads">
+            <button class="nav-link {% if tab_index == 0 %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#my-uploads" role="tab" aria-selected="{% if tab_index == 0 %}true{% else %}false{% endif %}">
                 我上传的 <span class="badge bg-secondary">{{ my_patients|length }}</span>
             </button>
         </li>
+        {% set tab_index = tab_index + 1 %}
         {% endif %}
         <!-- 已审核分类 - 标注人可见 -->
         {% if current_user.role in ['annotator','admin'] %}
         <li class="nav-item">
-            <button class="nav-link {% if not first_active %}active{% set first_active = True %}{% endif %}" data-bs-toggle="tab" data-bs-target="#approved-items">
+            <button class="nav-link {% if tab_index == 0 %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#approved-items" role="tab" aria-selected="{% if tab_index == 0 %}true{% else %}false{% endif %}">
                 已审核 <span class="badge bg-success">{{ (approved_medical_records|length) + (approved_oral_images|length) }}</span>
             </button>
         </li>
+        {% set tab_index = tab_index + 1 %}
         {% endif %}
     </ul>
 
     <div class="tab-content">
         {% if current_user.role in ['annotator','admin'] %}
         <!-- 待标注病历 -->
-        <div class="tab-pane fade show {% if first_active %}{% else %}active{% endif %}" id="pending-medical">
+        <div class="tab-pane fade show active" id="pending-medical" role="tabpanel">
             <div class="row">
                 {% for record in pending_medical_records %}
                 <div class="col-md-4 mb-3">
@@ -89,7 +95,7 @@
                         <div class="card-body">
                             <h5 class="card-title">
                                 <span class="badge bg-primary">病历待标注</span>
-                                病人 #{{ record.patient.id }}
+                                病人 ID: {{ record.patient.patient_id }}
                             </h5>
                             <p class="card-text small">
                                 上传者: {{ record.patient.uploader.username }}<br>
@@ -111,7 +117,7 @@
         </div>
         
         <!-- 待标注口腔图片 -->
-        <div class="tab-pane fade" id="pending-oral">
+        <div class="tab-pane fade" id="pending-oral" role="tabpanel">
             <div class="row">
                 {% for image in pending_oral_images %}
                 <div class="col-md-4 mb-3">
@@ -119,7 +125,7 @@
                         <div class="card-body">
                             <h5 class="card-title">
                                 <span class="badge bg-success">口腔图片待标注</span>
-                                病人 #{{ image.patient.id }}
+                                病人 ID: {{ image.patient.patient_id }}
                             </h5>
                             <p class="card-text small">
                                 上传者: {{ image.patient.uploader.username }}<br>
@@ -144,7 +150,7 @@
         </div>
         
         <!-- 我的标注 -->
-        <div class="tab-pane fade" id="my-annotated">
+        <div class="tab-pane fade" id="my-annotated" role="tabpanel">
             <h6 class="mb-3"><i class="bi bi-file-medical text-primary"></i> 我标注的病历</h6>
             <div class="row mb-4">
                 {% for record in my_medical_records %}
@@ -153,7 +159,7 @@
                         <div class="card-body">
                             <h5 class="card-title">
                                 <span class="badge bg-primary">病历</span>
-                                病人 #{{ record.patient.id }}
+                                病人 ID: {{ record.patient.patient_id }}
                             </h5>
                             <p class="card-text small">
                                 标注时间: {{ record.updated_at|beijing_time('%m-%d %H:%M') }}
@@ -179,7 +185,7 @@
                         <div class="card-body">
                             <h5 class="card-title">
                                 <span class="badge bg-success">口腔图片</span>
-                                病人 #{{ image.patient.id }}
+                                病人 ID: {{ image.patient.patient_id }}
                             </h5>
                             <div class="mb-2">
                                 <img src="{{ url_for('static', filename=image.image_path) }}" class="img-fluid" style="max-height: 120px;">
@@ -203,7 +209,7 @@
         </div>
         
         <!-- 未通过审核 -->
-        <div class="tab-pane fade" id="rejected-items">
+        <div class="tab-pane fade" id="rejected-items" role="tabpanel">
             <div class="alert alert-warning">
                 <i class="bi bi-exclamation-triangle"></i> 
                 <strong>以下标注未通过审核，请根据审核意见修改后重新提交</strong>
@@ -217,7 +223,7 @@
                         <div class="card-body">
                             <h5 class="card-title">
                                 <span class="badge bg-danger">审核未通过</span>
-                                病人 #{{ record.patient.id }}
+                                病人 ID: {{ record.patient.patient_id }}
                             </h5>
                             <div class="mb-2">
                                 <img src="{{ url_for('static', filename=record.image_path) }}" class="img-fluid" style="max-height: 120px;">
@@ -260,7 +266,7 @@
                         <div class="card-body">
                             <h5 class="card-title">
                                 <span class="badge bg-danger">审核未通过</span>
-                                病人 #{{ image.patient.id }}
+                                病人 ID: {{ image.patient.patient_id }}
                             </h5>
                             <div class="mb-2">
                                 <img src="{{ url_for('static', filename=image.image_path) }}" class="img-fluid" style="max-height: 120px;">
@@ -299,7 +305,7 @@
         {% endif %}
         
         {% if current_user.role in ['uploader','admin'] %}
-        <div class="tab-pane fade {% if not (current_user.role in ['annotator','admin']) %}show active{% endif %}" id="my-uploads">
+        <div class="tab-pane fade {% if not (current_user.role in ['annotator','admin']) %}show active{% endif %}" id="my-uploads" role="tabpanel">
             <div class="row">
                 {% for patient in my_patients %}
                 <div class="col-md-4 mb-3" id="patient-{{ patient.id }}">
@@ -313,7 +319,7 @@
                                 {% elif patient.status == 'completed' %}
                                 <span class="badge bg-success">已完成</span>
                                 {% endif %}
-                                病人 #{{ patient.id }}
+                                病人 ID: {{ patient.patient_id }}
                             </h5>
                             <p class="card-text small">
                                 口腔图片: {{ patient.oral_images|length }} 张<br>
@@ -343,7 +349,7 @@
         
         <!-- 已审核病历和图片 -->
         {% if current_user.role in ['annotator','admin'] %}
-        <div class="tab-pane fade {% if not first_active %}{% else %}show active{% endif %}" id="approved-items">
+        <div class="tab-pane fade" id="approved-items" role="tabpanel">
             <div class="row">
                 <!-- 已审核病历 -->
                 <div class="col-md-6 mb-4">
@@ -429,9 +435,9 @@
                                         </div>
                                     </div>
                                     {% endfor %}
-                                </div>
-                            </div>
-                            {% else %}
+                    </div>
+                </div>
+                {% else %}
                             <div class="text-center py-4">
                                 <i class="bi bi-images fs-1 text-muted"></i>
                                 <p class="text-muted mt-2">暂无已审核的口腔图片</p>
@@ -522,7 +528,7 @@ function submitPatientForm(event) {
         if (data.success) {
             statusText.textContent = '上传成功！';
             statusText.className = 'ms-2 text-success';
-            alert(data.message);
+            alert(data.message || '上传成功！OCR识别正在后台进行，可在标注界面查看结果');
             location.reload();
         } else {
             throw new Error(data.message || '上传失败');
@@ -546,8 +552,8 @@ function submitPatientForm(event) {
             alert('上传失败：无法连接到服务器。请检查网络连接或稍后重试。\n如果问题持续，请联系管理员。');
         } else {
             statusText.textContent = '上传失败: ' + (error.message || '未知错误');
-            statusText.className = 'ms-2 text-danger';
-            alert(error.message || '添加失败，请重试');
+        statusText.className = 'ms-2 text-danger';
+        alert(error.message || '添加失败，请重试');
         }
         submitBtn.disabled = false;
     });
@@ -581,11 +587,11 @@ function deletePatientFromList(patientId) {
         const contentType = response.headers.get('content-type');
         if (contentType && contentType.includes('application/json')) {
             return response.json().then(data => {
-                if (data.success) {
-                    alert('删除成功');
-                    location.reload();
-                } else {
-                    alert('删除失败: ' + data.message);
+        if (data.success) {
+            alert('删除成功');
+            location.reload();
+        } else {
+            alert('删除失败: ' + data.message);
                 }
             });
         } else {
@@ -606,6 +612,216 @@ function deletePatientFromList(patientId) {
         console.error('删除失败:', error);
         alert('删除失败，请重试。错误: ' + (error.message || '网络错误'));
     });
+}
+
+// 以下OCR模态框相关函数已移除（OCR改为后台执行，在标注界面显示）
+// 保留函数定义以避免可能的JavaScript错误，但不再使用
+function showOCRModal(ocrResults) {
+    console.log('显示OCR模态框，结果数量:', ocrResults.length);
+    
+    // 创建模态框HTML
+    let modalHTML = `
+        <div class="modal fade" id="ocrResultModal" tabindex="-1" aria-labelledby="ocrResultModalLabel" aria-hidden="true">
+            <div class="modal-dialog modal-xl">
+                <div class="modal-content">
+                    <div class="modal-header bg-primary text-white">
+                        <h5 class="modal-title" id="ocrResultModalLabel">
+                            <i class="bi bi-file-text"></i> OCR识别结果（${ocrResults.length}张图片）
+                        </h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="关闭"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="row mb-3">
+                            <div class="col-12">
+                                <div class="btn-group" role="group" id="ocrImageButtons">
+    `;
+    
+    // 添加图片切换按钮
+    ocrResults.forEach((result, index) => {
+        const isActive = index === 0 ? 'active' : '';
+        const hasError = result.error ? 'btn-danger' : (result.text_count > 0 ? 'btn-success' : 'btn-secondary');
+        modalHTML += `
+            <button type="button" class="btn ${hasError} ${isActive}" onclick="switchToOCRImage(${index})">
+                图片${result.image_index || (index + 1)}
+                ${result.error ? ' (错误)' : (result.text_count > 0 ? ` (${result.text_count}行)` : ' (无文字)')}
+            </button>
+        `;
+    });
+    
+    modalHTML += `
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- OCR结果内容区域 -->
+                        <div id="ocrContentArea">
+    `;
+    
+    // 为每张图片创建内容区域（默认显示第一张）
+    ocrResults.forEach((result, index) => {
+        const isVisible = index === 0 ? '' : 'style="display:none;"';
+        let contentHTML = `
+            <div class="ocr-image-content" data-image-index="${index}" ${isVisible}>
+                <div class="card mb-3">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h6 class="mb-0">图片 ${result.image_index || (index + 1)} OCR识别结果</h6>
+                        <button class="btn btn-sm btn-outline-secondary" onclick="copyOCRText(${index})">
+                            <i class="bi bi-clipboard"></i> 复制文本
+                        </button>
+                    </div>
+                    <div class="card-body">
+        `;
+        
+        if (result.error) {
+            contentHTML += `
+                <div class="alert alert-danger">
+                    <strong>识别失败：</strong> ${result.error}
+                </div>
+            `;
+        } else if (result.text_count === 0) {
+            contentHTML += `
+                <div class="alert alert-warning">
+                    <strong>未识别到文字</strong>
+                </div>
+            `;
+        } else {
+            // 显示完整文本（不限制长度）
+            const fullText = result.full_text || '';
+            const allTexts = result.all_texts || [];
+            
+            contentHTML += `
+                <div class="mb-3">
+                    <strong>识别统计：</strong>
+                    <span class="badge bg-success">${result.text_count} 行文字</span>
+                    <span class="badge bg-info">总字符数: ${fullText.length}</span>
+                </div>
+                
+                <div class="mb-3">
+                    <h6>完整识别文本：</h6>
+                    <textarea class="form-control" id="ocrFullText${index}" rows="15" readonly style="font-family: monospace; font-size: 14px;">${fullText.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</textarea>
+                </div>
+                
+                <div>
+                    <h6>按行显示（${allTexts.length}行）：</h6>
+                    <div class="list-group" style="max-height: 300px; overflow-y: auto;">
+            `;
+            
+            allTexts.forEach((text, lineIndex) => {
+                contentHTML += `
+                    <div class="list-group-item py-2">
+                        <span class="badge bg-secondary me-2">${lineIndex + 1}</span>
+                        ${text.replace(/</g, '&lt;').replace(/>/g, '&gt;')}
+                    </div>
+                `;
+            });
+            
+            contentHTML += `
+                    </div>
+                </div>
+            `;
+        }
+        
+        contentHTML += `
+                    </div>
+                </div>
+            </div>
+        `;
+        
+        modalHTML += contentHTML;
+    });
+    
+    modalHTML += `
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" onclick="location.reload()">关闭并刷新</button>
+                        <button type="button" class="btn btn-primary" data-bs-dismiss="modal">仅关闭</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    // 移除旧的模态框（如果存在）
+    const existingModal = document.getElementById('ocrResultModal');
+    if (existingModal) {
+        existingModal.remove();
+    }
+    
+    // 添加新模态框到页面
+    document.body.insertAdjacentHTML('beforeend', modalHTML);
+    
+    // 显示模态框
+    const modal = new bootstrap.Modal(document.getElementById('ocrResultModal'));
+    modal.show();
+}
+
+// 切换到指定的OCR图片结果
+function switchToOCRImage(imageIndex) {
+    console.log('切换到图片索引:', imageIndex);
+    
+    // 隐藏所有内容区域
+    document.querySelectorAll('.ocr-image-content').forEach(el => {
+        el.style.display = 'none';
+    });
+    
+    // 显示指定图片的内容
+    const targetContent = document.querySelector(`.ocr-image-content[data-image-index="${imageIndex}"]`);
+    if (targetContent) {
+        targetContent.style.display = 'block';
+    }
+    
+    // 更新按钮状态
+    document.querySelectorAll('#ocrImageButtons .btn').forEach((btn, index) => {
+        if (index === imageIndex) {
+            btn.classList.add('active');
+        } else {
+            btn.classList.remove('active');
+        }
+    });
+}
+
+// 复制OCR文本到剪贴板
+function copyOCRText(imageIndex) {
+    const textarea = document.getElementById(`ocrFullText${imageIndex}`);
+    if (textarea) {
+        textarea.select();
+        document.execCommand('copy');
+        
+        // 显示提示
+        const btn = event.target.closest('button');
+        const originalText = btn.innerHTML;
+        btn.innerHTML = '<i class="bi bi-check"></i> 已复制';
+        btn.classList.add('btn-success');
+        btn.classList.remove('btn-outline-secondary');
+        
+        setTimeout(() => {
+            btn.innerHTML = originalText;
+            btn.classList.remove('btn-success');
+            btn.classList.add('btn-outline-secondary');
+        }, 2000);
+    }
+}
+
+// 备用复制函数（如果execCommand不支持）
+function fallbackCopyText(text) {
+    const textArea = document.createElement("textarea");
+    textArea.value = text;
+    textArea.style.top = "0";
+    textArea.style.left = "0";
+    textArea.style.position = "fixed";
+    document.body.appendChild(textArea);
+    textArea.focus();
+    textArea.select();
+    
+    try {
+        const successful = document.execCommand('copy');
+        document.body.removeChild(textArea);
+        return successful;
+    } catch (err) {
+        document.body.removeChild(textArea);
+        return false;
+    }
 }
 </script>
 {% endblock %}

@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_file
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_file, copy_current_request_context
 from flask_login import login_user, logout_user, login_required, current_user
 from werkzeug.utils import secure_filename
 from app import db, login_manager
@@ -9,6 +9,7 @@ import csv
 import zipfile
 from io import BytesIO, StringIO
 from datetime import datetime, timedelta
+import threading
 
 main = Blueprint('main', __name__)
 
@@ -261,7 +262,8 @@ def create_patient():
             print(f"[上传] 错误：病人ID为空")
             return jsonify({'success': False, 'message': '请输入病人ID'}), 400
         
-        # 检查病人ID是否已存在
+        # 检查病人ID是否已存在（刷新session确保获取最新数据）
+        db.session.expire_all()  # 清除session缓存，确保查询最新数据
         existing_patient = Patient.query.filter_by(patient_id=patient_id).first()
         if existing_patient:
             print(f"[上传] 错误：病人ID '{patient_id}' 已存在")
@@ -374,7 +376,7 @@ def create_patient():
         print(f"[上传] 提交数据库事务...")
         try:
             db.session.commit()
-            print(f"[上传] 数据库提交成功！病人ID: {patient.id}")
+            print(f"[上传] 数据库提交成功！病人ID: {patient.id}, 病历ID: {medical_record.id}")
         except Exception as commit_error:
             db.session.rollback()
             print(f"[上传] 数据库提交失败: {commit_error}")
@@ -382,9 +384,99 @@ def create_patient():
         
         print(f"[上传] 完成！病人ID: {patient.id}")
         
+        # 后台异步执行OCR识别（不阻塞上传响应）
+        def background_ocr_task(record_id, image_paths_list):
+            """后台OCR任务：识别所有病历图片并保存结果（独立应用上下文，支持并发）"""
+            print(f"[OCR后台任务] 开始处理病历ID: {record_id}, 共{len(image_paths_list)}张图片")
+            try:
+                # 创建独立的应用上下文（避免与主请求冲突）
+                from flask import current_app
+                # 使用current_app而不是create_app，因为已经在Flask应用上下文中
+                with current_app.app_context():
+                    from app.models import MedicalRecord
+                    from app.ocr_utils import extract_text_from_image
+                    
+                    record = MedicalRecord.query.get(record_id)
+                    if not record:
+                        print(f"[OCR后台任务] ⚠️ 病历记录不存在: {record_id}")
+                        return
+                    
+                    ocr_results = []
+                    abs_base_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'static')
+                    
+                    for idx, medical_path in enumerate(image_paths_list):
+                        abs_medical_path = os.path.join(abs_base_path, medical_path)
+                        
+                        if not os.path.exists(abs_medical_path):
+                            print(f"[OCR后台任务] ⚠️ 图片文件不存在: {abs_medical_path}")
+                            ocr_results.append({
+                                'image_index': idx + 1,
+                                'image_path': medical_path,
+                                'error': '图片文件不存在'
+                            })
+                            continue
+                        
+                        print(f"[OCR后台任务] 准备OCR识别第{idx+1}张图片: {abs_medical_path}")
+                        try:
+                            texts, full_text = extract_text_from_image(abs_medical_path)
+                            
+                            if full_text:
+                                ocr_results.append({
+                                    'image_index': idx + 1,
+                                    'image_path': medical_path,
+                                    'text_count': len(texts),
+                                    'full_text': full_text,  # 完整文本（不限制长度）
+                                    'all_texts': texts,  # 所有文本行
+                                })
+                                print(f"[OCR后台任务] ✅ 第{idx+1}张图片OCR识别完成: {len(texts)}行文字")
+                            else:
+                                print(f"[OCR后台任务] ⚠️ 第{idx+1}张图片OCR未识别到文字")
+                                ocr_results.append({
+                                    'image_index': idx + 1,
+                                    'image_path': medical_path,
+                                    'text_count': 0,
+                                    'full_text': '',
+                                    'all_texts': [],
+                                })
+                        except Exception as ocr_error:
+                            print(f"[OCR后台任务] ❌ 第{idx+1}张图片OCR识别失败: {type(ocr_error).__name__}: {ocr_error}")
+                            import traceback
+                            print(f"[OCR后台任务] OCR错误堆栈:\n{traceback.format_exc()}")
+                            ocr_results.append({
+                                'image_index': idx + 1,
+                                'image_path': medical_path,
+                                'error': f'OCR识别失败: {str(ocr_error)[:100]}'
+                            })
+                    
+                    # 保存OCR结果到数据库
+                    try:
+                        record.ocr_results = json.dumps(ocr_results, ensure_ascii=False)
+                        db.session.commit()
+                        print(f"[OCR后台任务] ✅ OCR结果已保存到病历ID: {record_id}, 共{len(ocr_results)}张图片")
+                    except Exception as save_error:
+                        db.session.rollback()
+                        print(f"[OCR后台任务] ❌ 保存OCR结果失败: {save_error}")
+                        import traceback
+                        print(f"[OCR后台任务] 保存错误堆栈:\n{traceback.format_exc()}")
+                        
+            except Exception as e:
+                print(f"[OCR后台任务] ❌ 后台OCR任务出错: {type(e).__name__}: {e}")
+                import traceback
+                print(f"[OCR后台任务] 错误堆栈:\n{traceback.format_exc()}")
+        
+        # 启动后台OCR任务（不阻塞请求，使用应用上下文传递）
+        from flask import copy_current_request_context
+        ocr_thread = threading.Thread(
+            target=copy_current_request_context(background_ocr_task),
+            args=(medical_record.id, medical_paths),
+            daemon=True  # 守护线程，主进程退出时自动退出
+        )
+        ocr_thread.start()
+        print(f"[上传] 后台OCR任务已启动（线程ID: {ocr_thread.ident}），不阻塞上传响应")
+        
         response_data = {
             'success': True,
-            'message': f'成功添加病人 #{patient.id}',
+            'message': f'成功添加病人 #{patient.id}，OCR识别正在后台进行中...',
             'patient_id': patient.id
         }
         print(f"[上传] 准备返回响应: {response_data}")
@@ -427,6 +519,35 @@ def annotate_medical_record(patient_id):
     medical_record = patient.medical_record
     
     return render_template('medical_record.html', patient=patient, record=medical_record)
+
+@main.route('/patient/<int:patient_id>/medical_record/ocr', methods=['GET'])
+@login_required
+def get_ocr_results(patient_id):
+    """获取病历的OCR识别结果"""
+    if not require_annotator():
+        return jsonify({'success': False, 'message': '仅标注人或管理员可查看OCR结果'}), 403
+    
+    patient = Patient.query.get_or_404(patient_id)
+    if not patient.medical_record:
+        return jsonify({'success': False, 'message': '该病人没有病历图片'}), 404
+    
+    medical_record = patient.medical_record
+    
+    # 解析OCR结果（如果有）
+    ocr_results = []
+    if medical_record.ocr_results:
+        try:
+            ocr_results = json.loads(medical_record.ocr_results)
+        except Exception as e:
+            print(f"[OCR] 解析OCR结果失败: {e}")
+            return jsonify({'success': False, 'message': 'OCR结果解析失败'}), 500
+    
+    return jsonify({
+        'success': True,
+        'ocr_results': ocr_results,
+        'has_ocr': len(ocr_results) > 0,
+        'status': 'processing' if not medical_record.ocr_results and medical_record.created_at else 'completed'
+    })
 
 @main.route('/patient/<int:patient_id>/medical_record/save', methods=['POST'])
 @login_required
@@ -645,8 +766,24 @@ def delete_patient(patient_id):
                     print(f"[删除] 删除口腔图片失败: {abs_path}, {e}")
         
         # 删除数据库记录（级联删除会处理关联记录）
+        # 先记录patient_id用于日志和验证
+        deleted_patient_id = patient.patient_id
+        print(f"[删除] 准备删除病人记录：内部ID={patient_id}, 病人ID='{deleted_patient_id}'")
+        
         db.session.delete(patient)
         db.session.commit()
+        
+        # 清除session缓存，确保后续查询能获取最新数据
+        db.session.expire_all()
+        
+        # 验证删除是否成功
+        verify_deleted = Patient.query.filter_by(patient_id=deleted_patient_id).first()
+        if verify_deleted:
+            print(f"[删除] ⚠️ 警告：删除后仍能找到patient_id='{deleted_patient_id}'的记录！")
+            print(f"[删除] 找到的记录ID: {verify_deleted.id}")
+        else:
+            print(f"[删除] ✅ 确认：patient_id='{deleted_patient_id}'已从数据库中删除")
+        
         return jsonify({'success': True, 'message': '删除成功'})
     except Exception as e:
         db.session.rollback()

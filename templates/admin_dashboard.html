@@ -159,7 +159,7 @@
                     <tbody>
                     {% for patient in all_patients %}
                     <tr>
-                        <td><strong>病人 #{{ patient.id }}</strong></td>
+                        <td><strong>病人 ID: {{ patient.patient_id }}</strong></td>
                         <td>
                             {% if patient.status == 'completed' %}
                                 <span class="badge bg-success">已完成</span>
