@@ -1,0 +1,324 @@
+{% extends "base.html" %}
+{% block title %}管理后台{% endblock %}
+{% block content %}
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2><i class="bi bi-shield-lock"></i> 管理后台</h2>
+        <a href="{{ url_for('main.patients') }}" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left"></i> 返回主页
+        </a>
+    </div>
+    
+    <!-- 统计卡片 -->
+    <div class="row mb-4">
+        <div class="col-md-2">
+            <div class="card text-center shadow-sm">
+                <div class="card-body">
+                    <h3 class="text-primary">{{ stats.total_patients }}</h3>
+                    <p class="mb-0 small">总病人数</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2">
+            <div class="card text-center shadow-sm">
+                <div class="card-body">
+                    <h3 class="text-warning">{{ stats.pending_patients }}</h3>
+                    <p class="mb-0 small">待标注</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2">
+            <div class="card text-center shadow-sm">
+                <div class="card-body">
+                    <h3 class="text-info">{{ stats.in_progress_patients }}</h3>
+                    <p class="mb-0 small">标注中</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2">
+            <div class="card text-center shadow-sm">
+                <div class="card-body">
+                    <h3 class="text-success">{{ stats.completed_patients }}</h3>
+                    <p class="mb-0 small">已完成</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2">
+            <div class="card text-center shadow-sm">
+                <div class="card-body">
+                    <h3 class="text-secondary">{{ stats.total_annotations }}</h3>
+                    <p class="mb-0 small">总标注数</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2">
+            <div class="card text-center shadow-sm">
+                <div class="card-body">
+                    <h3 class="text-dark">{{ stats.total_users }}</h3>
+                    <p class="mb-0 small">总用户数</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 用户管理 -->
+    <div class="card mb-4 shadow-sm">
+        <div class="card-header bg-info text-white">
+            <h5 class="mb-0"><i class="bi bi-people-fill"></i> 用户管理</h5>
+        </div>
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead class="table-light">
+                        <tr>
+                            <th>用户ID</th>
+                            <th>用户名</th>
+                            <th>角色</th>
+                            <th>注册时间</th>
+                            <th>统计</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    {% for user in all_users %}
+                    <tr id="user-row-{{ user.id }}">
+                        <td><strong>#{{ user.id }}</strong></td>
+                        <td>{{ user.username }}</td>
+                        <td>
+                            <select class="form-select form-select-sm" id="role-{{ user.id }}" onchange="updateUserRole({{ user.id }})" {% if user.id == current_user.id %}disabled{% endif %}>
+                                <option value="uploader" {% if user.role == 'uploader' %}selected{% endif %}>上传者</option>
+                                <option value="annotator" {% if user.role == 'annotator' %}selected{% endif %}>标注人</option>
+                                <option value="reviewer" {% if user.role == 'reviewer' %}selected{% endif %}>审核人</option>
+                                <option value="admin" {% if user.role == 'admin' %}selected{% endif %}>管理员</option>
+                            </select>
+                        </td>
+                        <td>{{ user.created_at|beijing_time('%Y-%m-%d') if user.created_at else '未知' }}</td>
+                        <td class="small">
+                            {% if user.role in ['uploader', 'admin'] %}
+                            上传: {{ user.patients|length }} 个<br>
+                            {% endif %}
+                            {% if user.role in ['annotator', 'admin'] %}
+                            标注: {{ (user.annotated_medical_records|length) + (user.annotated_oral_images|length) }} 个<br>
+                            {% endif %}
+                            {% if user.role in ['reviewer', 'admin'] %}
+                            审核: {{ (user.reviewed_medical_records|length) + (user.reviewed_oral_images|length) }} 个
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if user.id != current_user.id %}
+                            <button type="button" class="btn btn-sm btn-outline-danger" onclick="deleteUser({{ user.id }}, '{{ user.username }}', {{ 'true' if user.is_admin() else 'false' }})">
+                                <i class="bi bi-trash"></i> 删除
+                            </button>
+                            {% else %}
+                            <span class="text-muted small">当前账号</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 导出数据 -->
+    <div class="card mb-4 shadow-sm">
+        <div class="card-header bg-success text-white">
+            <h5 class="mb-0"><i class="bi bi-download"></i> 导出数据</h5>
+        </div>
+        <div class="card-body">
+            <p>导出所有已完成标注的病人数据（包含病历、口腔图片和标注信息）</p>
+            <a href="{{ url_for('main.export_data') }}" class="btn btn-success">
+                <i class="bi bi-download"></i> 导出所有已完成数据（ZIP格式）
+            </a>
+            <p class="text-muted small mt-2">
+                <i class="bi bi-info-circle"></i> 导出内容包括：CSV报告、JSON数据、所有图片和标注文件
+            </p>
+        </div>
+    </div>
+    
+    <!-- 所有病人列表 -->
+    <div class="card shadow-sm">
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0"><i class="bi bi-people"></i> 所有病人数据</h5>
+        </div>
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead class="table-light">
+                        <tr>
+                            <th>病人ID</th>
+                            <th>状态</th>
+                            <th>上传者</th>
+                            <th>病历标注者</th>
+                            <th>口腔图片</th>
+                            <th>创建时间</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    {% for patient in all_patients %}
+                    <tr>
+                        <td><strong>病人 #{{ patient.id }}</strong></td>
+                        <td>
+                            {% if patient.status == 'completed' %}
+                                <span class="badge bg-success">已完成</span>
+                            {% elif patient.status == 'in_progress' %}
+                                <span class="badge bg-info">标注中</span>
+                            {% else %}
+                                <span class="badge bg-warning">待标注</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ patient.uploader.username }}</td>
+                        <td>
+                            {% if patient.medical_record and patient.medical_record.annotator %}
+                                {{ patient.medical_record.annotator.username }}
+                                {% if patient.medical_record.is_completed %}
+                                    <i class="bi bi-check-circle-fill text-success"></i>
+                                {% endif %}
+                            {% else %}
+                                <span class="text-muted">未分配</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {{ patient.oral_images|length }} 张
+                            ({{ patient.oral_images|selectattr('is_completed')|list|length }} 已完成)
+                        </td>
+                        <td>{{ patient.created_at|beijing_time }}</td>
+                        <td>
+                            <div class="btn-group btn-group-sm" role="group">
+                                <a href="{{ url_for('main.view_patient', patient_id=patient.id) }}" 
+                                   class="btn btn-outline-primary" title="查看详情">
+                                    <i class="bi bi-eye"></i>
+                                </a>
+                                {% if patient.medical_record %}
+                                <a href="{{ url_for('main.annotate_medical_record', patient_id=patient.id) }}" 
+                                   class="btn btn-outline-info" title="查看病历">
+                                    <i class="bi bi-file-medical"></i>
+                                </a>
+                                {% endif %}
+                                <button type="button" class="btn btn-outline-danger" 
+                                        onclick="deletePatient({{ patient.id }})" title="删除">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="7" class="text-center text-muted">暂无数据</td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// 更新用户角色
+function updateUserRole(userId) {
+    const newRole = document.getElementById('role-' + userId).value;
+    
+    if (!confirm('确认将该用户角色更改为：' + getRoleName(newRole) + '？')) {
+        location.reload(); // 取消则重新加载页面恢复原值
+        return;
+    }
+    
+    fetch('/annotation/admin/user/' + userId + '/role', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ role: newRole })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            alert('角色更新成功！');
+            location.reload();
+        } else {
+            alert('更新失败: ' + data.message);
+            location.reload();
+        }
+    })
+    .catch(error => {
+        alert('更新失败，请重试');
+        location.reload();
+    });
+}
+
+// 删除用户
+function deleteUser(userId, username, isAdmin) {
+    // 如果是管理员，需要额外的确认
+    if (isAdmin) {
+        if (!confirm('⚠️ 警告：您即将删除管理员账号 "' + username + '"！\n\n删除管理员账号是危险操作，请确认：\n- 确定要删除此管理员账号吗？\n- 该账号将无法再登录系统\n- 此操作不可恢复！\n\n请谨慎操作！')) {
+            return;
+        }
+        
+        // 第二次确认
+        if (!confirm('最后确认：真的要删除管理员 "' + username + '" 吗？')) {
+            return;
+        }
+    } else {
+        if (!confirm('确认删除用户 "' + username + '" (#' + userId + ')？\n\n警告：\n- 该用户上传的病人数据将被保留\n- 该用户的标注记录将被保留\n- 仅删除用户账号本身\n\n此操作不可恢复！')) {
+            return;
+        }
+    }
+    
+    fetch('/annotation/admin/user/' + userId + '/delete', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            alert('用户删除成功！');
+            document.getElementById('user-row-' + userId).remove();
+        } else {
+            alert('删除失败: ' + data.message);
+        }
+    })
+    .catch(error => {
+        alert('删除失败，请重试');
+    });
+}
+
+// 获取角色中文名称
+function getRoleName(role) {
+    const roleNames = {
+        'uploader': '上传者',
+        'annotator': '标注人',
+        'reviewer': '审核人',
+        'admin': '管理员'
+    };
+    return roleNames[role] || role;
+}
+
+// 删除病人
+function deletePatient(patientId) {
+    if (!confirm('确认删除病人 #' + patientId + ' 及其所有数据？\n此操作不可恢复！')) {
+        return;
+    }
+    
+    $.ajax({
+        url: '{{ url_for("main.delete_patient", patient_id=0) }}'.replace('0', patientId),
+        type: 'POST',
+        success: function(response) {
+            if (response.success) {
+                alert('删除成功');
+                location.reload();
+            } else {
+                alert('删除失败: ' + response.message);
+            }
+        },
+        error: function(xhr) {
+            alert('删除失败，请重试');
+        }
+    });
+}
+</script>
+{% endblock %}

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block title %}首页 - 口腔医学数据标注系统{% endblock %}
+
+{% block content %}
+<div class="container mt-5">
+    <div class="row">
+        <div class="col-12">
+            <h1 class="text-center mb-5">欢迎使用口腔医学数据标注系统</h1>
+        </div>
+    </div>
+    
+    <div class="row justify-content-center">
+        <div class="col-md-8">
+            <div class="card shadow hover-card">
+                <div class="card-body text-center p-5">
+                    <div class="mb-4">
+                        <i class="bi bi-heart-pulse display-1 text-primary"></i>
+                    </div>
+                    <h2 class="card-title mb-3">口腔医学数据标注系统</h2>
+                    <p class="card-text mb-4 text-muted">
+                        上传病历图片和口腔图片，进行病历信息提取和病灶位置标注<br>
+                        支持多人协作，自动分配编号，实时更新状态
+                    </p>
+                    <div class="d-grid gap-3 d-md-flex justify-content-md-center">
+                        <a href="{{ url_for('main.patients') }}" class="btn btn-primary btn-lg px-5">
+                            <i class="bi bi-arrow-right-circle"></i> 进入系统
+                        </a>
+                        {% if current_user.is_authenticated and current_user.is_admin() %}
+                        <a href="{{ url_for('main.admin_dashboard') }}" class="btn btn-warning btn-lg px-5">
+                            <i class="bi bi-shield-lock"></i> 管理后台
+                        </a>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="row mt-5">
+        <div class="col-12">
+            <div class="card bg-light">
+                <div class="card-body">
+                    <h5 class="card-title"><i class="bi bi-info-circle"></i> 工作流程（v3.0）</h5>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <h6 class="text-primary">📤 上传病人数据</h6>
+                            <ol class="mb-3">
+                                <li>选择病历图片（1张）</li>
+                                <li>选择口腔图片（可多张）</li>
+                                <li>系统自动创建病人记录并分配编号</li>
+                            </ol>
+                        </div>
+                        <div class="col-md-6">
+                            <h6 class="text-success">✏️ 标注工作流</h6>
+                            <ol class="mb-3">
+                                <li>从待标注列表选择病人</li>
+                                <li>标注病历信息（诊断、主诉等）</li>
+                                <li>标注所有口腔图片（绘制标注框）</li>
+                            </ol>
+                        </div>
+                    </div>
+                    <hr>
+                    <h6 class="mb-2">病人管理页面：</h6>
+                    <ul class="mb-0">
+                        <li><strong>待标注</strong>：所有等待标注的病人（所有人可见）</li>
+                        <li><strong>我标注的</strong>：我正在标注或已完成的病人</li>
+                        <li><strong>我上传的</strong>：我上传的病人及标注状态</li>
+                    </ul>
+                    <hr>
+                    <h6 class="mb-2">技术说明：</h6>
+                    <ul class="mb-0">
+                        <li>支持格式：PNG、JPG、JPEG、GIF、BMP</li>
+                        <li>文件大小：单个文件不超过 200MB</li>
+                        <li>自动编号，无需填写个人信息</li>
+                        <li>上传与标注分离，支持多人协作</li>
+                        <li>自动保存，实时更新状态</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+

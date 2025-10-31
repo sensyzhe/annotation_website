@@ -1,0 +1,618 @@
+{% extends "base.html" %}
+{% block title %}病人详情 - #{{ patient.id }}{% endblock %}
+
+{% block extra_css %}
+<style>
+.oral-image-container {
+    position: relative;
+    display: inline-block;
+    width: 100%;
+}
+.oral-image-canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <h2><i class="bi bi-person"></i> 病人 #{{ patient.id }}
+        {% if patient.status == 'completed' %}<span class="badge bg-success">已完成</span>
+        {% elif patient.status == 'in_progress' %}<span class="badge bg-info">标注中</span>
+        {% else %}<span class="badge bg-warning">待标注</span>{% endif %}
+    </h2>
+    <p class="text-muted">创建时间: {{ patient.created_at|beijing_time }} | 口腔图片: {{ patient.oral_images|length }} 张</p>
+    
+    {% if current_user.role == 'annotator' %}
+        {% set rejected_messages = [] %}
+        {% if patient.medical_record and patient.medical_record.review_status == 'rejected' %}
+            {% set _ = rejected_messages.append('病历未通过审核：' ~ (patient.medical_record.review_notes or '无备注')) %}
+        {% endif %}
+        {% for img in patient.oral_images %}
+            {% if img.review_status == 'rejected' %}
+                {% set _ = rejected_messages.append('口腔图片 #' ~ img.id ~ ' 未通过审核：' ~ (img.review_notes or '无备注')) %}
+            {% endif %}
+        {% endfor %}
+        {% if rejected_messages %}
+        <div class="alert alert-danger">
+            <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle"></i> 您的标注未通过审核</div>
+            <ul class="mb-0">
+                {% for m in rejected_messages %}<li>{{ m }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+    {% endif %}
+
+    {% if current_user.role != 'reviewer' or current_user.is_admin() %}
+    <div class="alert alert-light border">
+        <div class="row align-items-center">
+            <div class="col-md-6">
+                <h6 class="mb-0"><i class="bi bi-lightning-charge text-warning"></i> 快速切换</h6>
+            </div>
+            <div class="col-md-6 text-end">
+                <div class="btn-group" role="group">
+                    <a href="{{ url_for('main.annotate_medical_record', patient_id=patient.id) }}" class="btn btn-sm btn-outline-primary">
+                        <i class="bi bi-file-medical"></i> 病历标注
+                    </a>
+                    {% if patient.oral_images %}
+                    <a href="{{ url_for('main.annotate_oral_image', patient_id=patient.id, image_id=patient.oral_images[0].id) }}" class="btn btn-sm btn-outline-success">
+                        <i class="bi bi-image"></i> 口腔图片标注
+                    </a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+    
+    <div class="row">
+        <div class="col-md-6 mb-4">
+            <div class="card border-primary">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0"><i class="bi bi-file-medical"></i> 病历标注</h5>
+                </div>
+                <div class="card-body">
+                    {% if patient.medical_record %}
+                    <!-- 显示多张病历图片 -->
+                    {% if patient.medical_record.images %}
+                        <div class="row mb-3">
+                            {% for img in patient.medical_record.images|sort(attribute='image_order') %}
+                            <div class="col-md-6 mb-2">
+                                <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid rounded border" alt="病历图片 {{ loop.index }}" style="cursor: pointer;" onclick="showSimpleImagePreview('{{ url_for('static', filename=img.image_path) }}')">
+                            </div>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <!-- 兼容旧数据：只有单张图片 -->
+                        <img src="{{ url_for('static', filename=patient.medical_record.image_path) }}" class="img-fluid mb-3" alt="病历">
+                    {% endif %}
+                    
+                    {% if patient.medical_record.is_completed %}
+                    <!-- 病历标注内容 -->
+                    <div class="mb-3">
+                        <h6 class="text-primary mb-2"><i class="bi bi-list-check"></i> 标注内容（完整）</h6>
+                        <div class="table-responsive" style="max-height: 500px; overflow-y: auto;">
+                            <table class="table table-sm table-bordered">
+                                <tbody>
+                                    <!-- 1. 口腔一般情况 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">1. 口腔一般情况</td></tr>
+                                    <tr><td class="fw-bold bg-light" style="width: 40%;">口腔卫生</td><td>{{ patient.medical_record.oral_hygiene or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">牙周</td><td>{{ patient.medical_record.periodontal or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">龋齿</td><td>{{ patient.medical_record.dental_caries or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">滞留乳牙</td><td>{{ patient.medical_record.retained_deciduous_teeth or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">早失牙</td><td>{{ patient.medical_record.early_lost_teeth or '-' }}</td></tr>
+                                    
+                                    <!-- 2. 𬌗类型 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">2. 𬌗类型</td></tr>
+                                    <tr><td class="fw-bold bg-light">𬌗类型</td><td>{{ patient.medical_record.occlusion_type or '-' }}</td></tr>
+                                    
+                                    <!-- 3. 磨牙关系 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">3. 磨牙关系</td></tr>
+                                    <tr><td class="fw-bold bg-light">磨牙关系</td><td>{{ patient.medical_record.molar_relationship or '-' }}</td></tr>
+                                    
+                                    <!-- 4. 前牙覆𬌗 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">4. 前牙覆𬌗</td></tr>
+                                    <tr><td class="fw-bold bg-light">前牙覆𬌗</td><td>{{ patient.medical_record.anterior_overbite or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">咬伤龈肉</td><td>{{ patient.medical_record.gingival_bite or '-' }}</td></tr>
+                                    
+                                    <!-- 5. 前牙覆盖 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">5. 前牙覆盖</td></tr>
+                                    <tr><td class="fw-bold bg-light">前牙覆盖</td><td>{{ patient.medical_record.anterior_overjet or '-' }}{% if patient.medical_record.anterior_overjet_mm %} ({{ patient.medical_record.anterior_overjet_mm }}mm){% endif %}</td></tr>
+                                    
+                                    <!-- 6. 前牙开𬌗 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">6. 前牙开𬌗</td></tr>
+                                    <tr><td class="fw-bold bg-light">前牙开𬌗</td><td>{{ patient.medical_record.anterior_open_bite or '-' }}{% if patient.medical_record.anterior_open_bite_mm %} ({{ patient.medical_record.anterior_open_bite_mm }}mm){% endif %}</td></tr>
+                                    
+                                    <!-- 7. 牙列拥挤 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">7. 牙列拥挤</td></tr>
+                                    <tr><td class="fw-bold bg-light">上牙弓拥挤</td><td>{{ patient.medical_record.upper_crowding or '-' }}{% if patient.medical_record.upper_crowding_mm %} ({{ patient.medical_record.upper_crowding_mm }}mm){% endif %}</td></tr>
+                                    <tr><td class="fw-bold bg-light">下牙弓拥挤</td><td>{{ patient.medical_record.lower_crowding or '-' }}{% if patient.medical_record.lower_crowding_mm %} ({{ patient.medical_record.lower_crowding_mm }}mm){% endif %}</td></tr>
+                                    
+                                    <!-- 8. 牙弓特征 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">8. 牙弓特征</td></tr>
+                                    <tr><td class="fw-bold bg-light">牙弓宽度</td><td>{{ patient.medical_record.arch_width or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">纵𬌗曲线</td><td>{{ patient.medical_record.occlusal_curve or '-' }}</td></tr>
+                                    
+                                    <!-- 9. 错𬌗牙齿 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">9. 错𬌗牙齿</td></tr>
+                                    <tr><td class="fw-bold bg-light">反𬌗</td><td>{{ patient.medical_record.crossbite or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">唇颊向</td><td>{{ patient.medical_record.labial_buccal or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">舌腭向</td><td>{{ patient.medical_record.lingual_palatal or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">低位</td><td>{{ patient.medical_record.infraposition or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">高位</td><td>{{ patient.medical_record.supraposition or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">下颌后退</td><td>{{ patient.medical_record.mandibular_retrusion or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">开𬌗</td><td>{{ patient.medical_record.open_bite or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">拥挤</td><td>{{ patient.medical_record.crowding or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">锁𬌗</td><td>{{ patient.medical_record.scissors_bite or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">扭转</td><td>{{ patient.medical_record.rotation or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">内翻</td><td>{{ patient.medical_record.inversion or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">外翻</td><td>{{ patient.medical_record.eversion or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">多生牙</td><td>{{ patient.medical_record.supernumerary_teeth or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">先天缺失</td><td>{{ patient.medical_record.congenital_missing or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">发育不良</td><td>{{ patient.medical_record.hypoplasia or '-' }}</td></tr>
+                                    
+                                    <!-- 10. 中线 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">10. 中线</td></tr>
+                                    <tr><td class="fw-bold bg-light">上中线</td><td>{{ patient.medical_record.upper_midline or '-' }}{% if patient.medical_record.upper_midline_mm %} ({{ patient.medical_record.upper_midline_mm }}mm){% endif %}</td></tr>
+                                    <tr><td class="fw-bold bg-light">下中线</td><td>{{ patient.medical_record.lower_midline or '-' }}{% if patient.medical_record.lower_midline_mm %} ({{ patient.medical_record.lower_midline_mm }}mm){% endif %}</td></tr>
+                                    
+                                    <!-- 11. 其他 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">11. 其他</td></tr>
+                                    <tr><td class="fw-bold bg-light">其他备注</td><td>{{ patient.medical_record.other_notes or '-' }}</td></tr>
+                                    
+                                    <!-- 12. 颌体 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">12. 颌体</td></tr>
+                                    <tr><td class="fw-bold bg-light">上颌</td><td>{{ patient.medical_record.maxilla or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">下颌</td><td>{{ patient.medical_record.mandible or '-' }}</td></tr>
+                                    
+                                    <!-- 13. 齿槽座 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">13. 齿槽座</td></tr>
+                                    <tr><td class="fw-bold bg-light">上齿槽座</td><td>{{ patient.medical_record.upper_alveolar or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">下齿槽座</td><td>{{ patient.medical_record.lower_alveolar or '-' }}</td></tr>
+                                    
+                                    <!-- 14. 面部 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">14. 面部</td></tr>
+                                    <tr><td class="fw-bold bg-light">面部对称性</td><td>{{ patient.medical_record.facial_symmetry or '-' }}{% if patient.medical_record.facial_symmetry_mm %} ({{ patient.medical_record.facial_symmetry_mm }}mm){% endif %}</td></tr>
+                                    <tr><td class="fw-bold bg-light">面中1/3</td><td>{{ patient.medical_record.middle_third or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">面下1/3</td><td>{{ patient.medical_record.lower_third or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">颊唇沟</td><td>{{ patient.medical_record.nasolabial_fold or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">开唇露齿</td><td>{{ patient.medical_record.lip_incompetence or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">颊窝</td><td>{{ patient.medical_record.buccal_fossa or '-' }}</td></tr>
+                                    <tr><td class="fw-bold bg-light">关节检查</td><td>{{ patient.medical_record.joint_examination or '-' }}</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    {% endif %}
+                    
+                    {% if current_user.role in ['reviewer','admin'] and patient.medical_record.is_completed %}
+                    <div class="mb-3 p-2 border rounded">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div>
+                                审核状态：
+                                {% if patient.medical_record.review_status == 'approved' %}
+                                <span class="badge bg-success">通过</span>
+                                {% elif patient.medical_record.review_status == 'rejected' %}
+                                <span class="badge bg-danger">驳回</span>
+                                {% else %}
+                                <span class="badge bg-secondary">待审核</span>
+                                {% endif %}
+                            </div>
+                            <small class="text-muted">{% if patient.medical_record.reviewed_at %}{{ patient.medical_record.reviewed_at|beijing_time }}{% endif %}</small>
+                        </div>
+                        <label class="form-label">审核备注</label>
+                        <textarea id="mrNote" class="form-control" rows="2" placeholder="可填写驳回原因或通过意见">{{ patient.medical_record.review_notes or '' }}</textarea>
+                        <div class="mt-2 d-flex gap-2">
+                            <button class="btn btn-sm btn-success" onclick="submitRecordReview('approve')">通过</button>
+                            <button class="btn btn-sm btn-danger" onclick="submitRecordReview('reject')">驳回</button>
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% if current_user.role != 'reviewer' or current_user.is_admin() %}
+                    <div class="d-grid gap-2">
+                        <a href="{{ url_for('main.annotate_medical_record', patient_id=patient.id) }}" class="btn btn-primary">
+                            <i class="bi bi-pencil"></i> {% if patient.medical_record.annotator_id %}继续标注{% else %}开始标注{% endif %}
+                        </a>
+                    </div>
+                    {% endif %}
+                    {% if patient.medical_record.annotator_id %}
+                    <small class="text-muted d-block mt-2">
+                        标注者: {{ patient.medical_record.annotator.username }}<br>
+                        更新时间: {{ patient.medical_record.updated_at|beijing_time }}
+                    </small>
+                    {% else %}
+                    <small class="text-warning d-block mt-2">尚未标注</small>
+                    {% endif %}
+                    {% else %}
+                    <p>无病历图片</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        
+        <div class="col-md-6 mb-4">
+            <div class="card border-success">
+                <div class="card-header bg-success text-white">
+                    <h5 class="mb-0"><i class="bi bi-image"></i> 口腔图片 ({{ patient.oral_images|length }}张)</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                    {% for img in patient.oral_images %}
+                    <div class="col-md-6 mb-3">
+                        <div class="border rounded p-2">
+                            <div class="oral-image-container mb-2" style="cursor: pointer;" onclick="showImagePreview('{{ url_for('static', filename=img.image_path) }}', {{ img.id }}, {{ patient.id }})">
+                                <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid oral-img" id="oral-img-{{ img.id }}" alt="口腔图片" data-image-id="{{ img.id }}" data-patient-id="{{ patient.id }}">
+                                <canvas class="oral-image-canvas" id="oral-canvas-{{ img.id }}"></canvas>
+                            </div>
+                            {% if current_user.role in ['reviewer','admin'] and img.is_completed %}
+                            <div class="mb-2 small">
+                                审核状态：
+                                {% if img.review_status == 'approved' %}
+                                <span class="badge bg-success">通过</span>
+                                {% elif img.review_status == 'rejected' %}
+                                <span class="badge bg-danger">驳回</span>
+                                {% else %}
+                                <span class="badge bg-secondary">待审核</span>
+                                {% endif %}
+                            </div>
+                            <div class="mb-2">
+                                <textarea id="imgNote-{{ img.id }}" class="form-control form-control-sm" rows="2" placeholder="可填写驳回原因或通过意见">{{ img.review_notes or '' }}</textarea>
+                            </div>
+                            <div class="btn-group btn-group-sm mb-2">
+                                <button class="btn btn-success" onclick="submitImageReview({{ img.id }}, 'approve')">通过</button>
+                                <button class="btn btn-danger" onclick="submitImageReview({{ img.id }}, 'reject')">驳回</button>
+                            </div>
+                            {% endif %}
+                            {% if current_user.role != 'reviewer' or current_user.is_admin() %}
+                            <div class="d-grid mb-2">
+                                <a href="{{ url_for('main.annotate_oral_image', patient_id=patient.id, image_id=img.id) }}" class="btn btn-sm btn-success">
+                                    <i class="bi bi-pencil"></i> 标注图片 {{loop.index}}
+                                </a>
+                            </div>
+                            {% endif %}
+                            <small class="text-muted d-block">
+                                {% if img.annotator_id %}
+                                标注: {{ img.annotations|length }}个<br>
+                                标注者: {{ img.annotator.username }}
+                                {% else %}
+                                <span class="text-warning">未标注</span>
+                                {% endif %}
+                            </small>
+                        </div>
+                    </div>
+                    {% endfor %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="d-flex justify-content-between">
+        <div>
+            <a href="{{ url_for('main.patients') }}" class="btn btn-secondary">
+                <i class="bi bi-arrow-left"></i> 返回列表
+            </a>
+            {% if patient.uploader_id == current_user.id or current_user.is_admin() %}
+            <button type="button" class="btn btn-danger" onclick="deletePatient({{ patient.id }})">
+                <i class="bi bi-trash"></i> 删除病人
+            </button>
+            {% endif %}
+        </div>
+        {% if current_user.role != 'reviewer' or current_user.is_admin() %}
+        <div class="btn-group">
+            <a href="{{ url_for('main.annotate_medical_record', patient_id=patient.id) }}" class="btn btn-primary">
+                <i class="bi bi-file-medical"></i> 标注病历
+            </a>
+            {% if patient.oral_images %}
+            <a href="{{ url_for('main.annotate_oral_image', patient_id=patient.id, image_id=patient.oral_images[0].id) }}" class="btn btn-success">
+                <i class="bi bi-image"></i> 标注口腔图片
+            </a>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- 大图预览模态框 -->
+<div class="modal fade" id="imagePreviewModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">图片预览</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-0" style="position: relative; background: #f8f9fa;">
+        <div id="previewContainer" style="position: relative; display: inline-block; margin: 0 auto; width: 100%;">
+          <img id="previewImage" src="" class="img-fluid" alt="口腔图片" style="display: block; max-width: 100%; margin: 0 auto;">
+          <canvas id="previewCanvas" style="position: absolute; top: 0; left: 0; pointer-events: none;"></canvas>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <div id="annotationInfo" class="text-muted small me-auto">加载中...</div>
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// 页面加载时为所有口腔图片加载标注
+document.addEventListener('DOMContentLoaded', function() {
+    document.querySelectorAll('.oral-img').forEach(function(img) {
+        var imageId = img.getAttribute('data-image-id');
+        var patientId = img.getAttribute('data-patient-id');
+        if (imageId && patientId) {
+            loadOralImageAnnotations(img, imageId, patientId);
+        }
+    });
+});
+
+// 加载并绘制口腔图片标注
+function loadOralImageAnnotations(img, imageId, patientId) {
+    var canvas = document.getElementById('oral-canvas-' + imageId);
+    if (!canvas) return;
+    
+    if (img.complete) {
+        initOralCanvas(img, canvas, imageId, patientId);
+    } else {
+        img.onload = function() {
+            initOralCanvas(img, canvas, imageId, patientId);
+        };
+    }
+}
+
+function initOralCanvas(img, canvas, imageId, patientId) {
+    canvas.width = img.width;
+    canvas.height = img.height;
+    
+    var url = '/annotation/patient/' + patientId + '/oral_image/' + imageId + '/annotations';
+    
+    fetch(url)
+        .then(r => r.json())
+        .then(data => {
+            if (data.success && data.annotations && data.annotations.length > 0) {
+                drawAnnotationsOnCanvas(canvas, img, data.annotations);
+            }
+        })
+        .catch(err => console.error('加载标注失败 imageId=' + imageId + ':', err));
+}
+
+// 绘制标注到Canvas
+function drawAnnotationsOnCanvas(canvas, img, annotations) {
+    var ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    annotations.forEach(function(ann) {
+        // 曲线/多边形标注
+        if (!ann.points || ann.points.length < 2) return;
+        
+        // 转换为绝对坐标
+        var points = ann.points.map(function(p) {
+            return {
+                x: p.x * img.width,
+                y: p.y * img.height
+            };
+        });
+        
+        // 绘制多边形路径
+        ctx.strokeStyle = ann.color || '#FF0000';
+        ctx.fillStyle = (ann.color || '#FF0000') + '30';  // 半透明填充
+        ctx.lineWidth = 2;
+        
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        for (var i = 1; i < points.length; i++) {
+            ctx.lineTo(points[i].x, points[i].y);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        
+        // 绘制标签（在第一个点附近）
+        var label = ann.lesion_type || '未知';
+        ctx.font = '12px Arial';
+        var textWidth = ctx.measureText(label).width;
+        
+        var labelX = points[0].x;
+        var labelY = Math.max(points[0].y - 10, 15);
+        
+        ctx.fillStyle = ann.color || '#FF0000';
+        ctx.fillRect(labelX, labelY - 15, textWidth + 8, 18);
+        
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(label, labelX + 4, labelY);
+    });
+}
+
+// 显示大图预览
+// 简单的图片预览（用于病历图片）
+function showSimpleImagePreview(imageSrc) {
+    var modal = document.getElementById('imgPreviewModal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.className = 'modal fade';
+        modal.id = 'imgPreviewModal';
+        modal.setAttribute('tabindex', '-1');
+        modal.innerHTML = `
+            <div class="modal-dialog modal-lg modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">病历图片预览</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body text-center">
+                        <img id="previewImg" src="" class="img-fluid" alt="预览">
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    }
+    document.getElementById('previewImg').src = imageSrc;
+    var bsModal = new bootstrap.Modal(modal);
+    bsModal.show();
+}
+
+function showImagePreview(imageSrc, imageId, patientId) {
+    var modal = document.getElementById('imagePreviewModal');
+    var img = modal.querySelector('#previewImage');
+    var canvas = modal.querySelector('#previewCanvas');
+    var infoDiv = modal.querySelector('#annotationInfo');
+    
+    // 清空之前的内容
+    canvas.width = 0;
+    canvas.height = 0;
+    infoDiv.innerHTML = '加载中...';
+    
+    // 设置图片
+    img.src = imageSrc;
+    
+    var bsModal = new bootstrap.Modal(modal);
+    bsModal.show();
+    
+    // 等待模态框显示后再设置Canvas尺寸
+    modal.addEventListener('shown.bs.modal', function onShown() {
+        // 移除事件监听器，避免重复触发
+        modal.removeEventListener('shown.bs.modal', onShown);
+        
+        // 等待图片完全加载和渲染
+        if (img.complete) {
+            setupPreviewCanvas();
+        } else {
+            img.onload = setupPreviewCanvas;
+        }
+        
+        function setupPreviewCanvas() {
+            // 使用图片的实际显示尺寸（渲染后的尺寸）
+            setTimeout(function() {
+                canvas.width = img.offsetWidth || img.clientWidth;
+                canvas.height = img.offsetHeight || img.clientHeight;
+                
+                // 构建正确的URL
+                var url = '/annotation/patient/' + patientId + '/oral_image/' + imageId + '/annotations';
+                
+                fetch(url)
+                    .then(r => r.json())
+                    .then(data => {
+                        if (data.success && data.annotations && data.annotations.length > 0) {
+                            drawPreviewAnnotations(canvas, img, data.annotations);
+                            infoDiv.innerHTML = '<i class="bi bi-info-circle"></i> 共 ' + data.annotations.length + ' 个标注';
+                        } else {
+                            infoDiv.innerHTML = '<i class="bi bi-info-circle"></i> 无标注';
+                        }
+                    })
+                    .catch(err => {
+                        console.error('加载标注失败:', err);
+                        infoDiv.innerHTML = '<i class="bi bi-exclamation-triangle text-danger"></i> 加载标注失败';
+                    });
+            }, 100);
+        }
+    });
+}
+
+// 绘制预览标注（处理缩放）
+function drawPreviewAnnotations(canvas, img, annotations) {
+    var ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    // 计算缩放比例
+    var scaleX = canvas.width / img.naturalWidth;
+    var scaleY = canvas.height / img.naturalHeight;
+    
+    annotations.forEach(function(ann) {
+        // 曲线/多边形标注
+        if (!ann.points || ann.points.length < 2) return;
+        
+        // 转换为绝对坐标并应用缩放
+        var points = ann.points.map(function(p) {
+            return {
+                x: p.x * img.naturalWidth * scaleX,
+                y: p.y * img.naturalHeight * scaleY
+            };
+        });
+        
+        // 绘制多边形
+        ctx.strokeStyle = ann.color || '#FF0000';
+        ctx.fillStyle = (ann.color || '#FF0000') + '30';  // 半透明填充
+        ctx.lineWidth = 3;
+        
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        for (var i = 1; i < points.length; i++) {
+            ctx.lineTo(points[i].x, points[i].y);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        
+        // 绘制标签
+        var label = ann.lesion_type || '未知';
+        ctx.font = '16px Arial';
+        var textWidth = ctx.measureText(label).width;
+        
+        var labelX = points[0].x;
+        var labelY = Math.max(points[0].y - 10, 20);
+        
+        ctx.fillStyle = ann.color || '#FF0000';
+        ctx.fillRect(labelX, labelY - 20, textWidth + 10, 25);
+        
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(label, labelX + 5, labelY - 2);
+    });
+}
+
+function postJSON(url, data) {
+    return fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data || {})
+    }).then(r => r.json());
+}
+
+// 审核病历（审核人）
+function submitRecordReview(action) {
+    const url = '{{ url_for("main.review_medical_record", patient_id=patient.id) }}';
+    const notes = document.getElementById('mrNote') ? document.getElementById('mrNote').value : '';
+    postJSON(url, { action, notes }).then(data => {
+        alert(data.message || (action==='approve'?'已通过':'已驳回'));
+        location.reload();
+    }).catch(()=>alert('请求失败'));
+}
+
+// 审核口腔图片（审核人）
+function submitImageReview(imageId, action) {
+    const url = '{{ url_for("main.review_oral_image", image_id=0) }}'.replace('0', imageId);
+    const notesEl = document.getElementById('imgNote-' + imageId);
+    const notes = notesEl ? notesEl.value : '';
+    postJSON(url, { action, notes }).then(data => {
+        alert(data.message || (action==='approve'?'已通过':'已驳回'));
+        location.reload();
+    }).catch(()=>alert('请求失败'));
+}
+
+function deletePatient(patientId) {
+    if (!confirm('确认删除病人 #' + patientId + ' 及其所有数据（包括病历和口腔图片）？\n此操作不可恢复！')) {
+        return;
+    }
+    
+    $.ajax({
+        url: '{{ url_for("main.delete_patient", patient_id=0) }}'.replace('0', patientId),
+        type: 'POST',
+        success: function(response) {
+            if (response.success) {
+                alert('删除成功');
+                window.location.href = '{{ url_for("main.patients") }}';
+            } else {
+                alert('删除失败: ' + response.message);
+            }
+        },
+        error: function(xhr) {
+            alert('删除失败，请重试');
+        }
+    });
+}
+</script>
+{% endblock %}

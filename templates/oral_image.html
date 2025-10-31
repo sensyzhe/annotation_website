@@ -1,0 +1,593 @@
+{% extends "base.html" %}
+
+{% block title %}图片标注 - 口腔医学数据标注系统{% endblock %}
+
+{% block extra_css %}
+<style>
+    #imageContainer {
+        position: relative;
+        display: inline-block;
+        max-width: 100%;
+    }
+    #oralImage {
+        max-width: 100%;
+        height: auto;
+        display: block;
+    }
+    #canvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        cursor: crosshair;
+    }
+    .tool-button {
+        margin: 5px;
+    }
+    .tool-button.active {
+        background-color: #0d6efd !important;
+        color: white !important;
+        border-color: #0d6efd !important;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-4">
+    <!-- 审核状态栏（固定显示在顶部） -->
+    <div class="card mb-3 {% if oral_image.review_status == 'rejected' %}border-danger{% elif oral_image.review_status == 'approved' %}border-success{% else %}border-secondary{% endif %}">
+        <div class="card-header {% if oral_image.review_status == 'rejected' %}bg-danger text-white{% elif oral_image.review_status == 'approved' %}bg-success text-white{% else %}bg-secondary text-white{% endif %}">
+            <h6 class="mb-0"><i class="bi bi-clipboard-check"></i> 图片审核状态 - 病人 #{{ patient.id }} 图片 #{{ oral_image.id }}</h6>
+        </div>
+        <div class="card-body py-2">
+            {% if oral_image.review_status == 'approved' %}
+            <div class="d-flex align-items-center">
+                <i class="bi bi-check-circle-fill text-success fs-4 me-2"></i>
+                <div>
+                    <strong class="text-success">审核已通过</strong>
+                    {% if oral_image.reviewer %}
+                    <div class="small text-muted">审核人：{{ oral_image.reviewer.username }} | {{ oral_image.reviewed_at|beijing_time }}</div>
+                    {% endif %}
+                </div>
+            </div>
+            {% elif oral_image.review_status == 'rejected' %}
+            <div class="d-flex align-items-start">
+                <i class="bi bi-x-circle-fill text-danger fs-4 me-2"></i>
+                <div class="flex-grow-1">
+                    <strong class="text-danger">审核未通过</strong>
+                    {% if oral_image.reviewer %}
+                    <div class="small text-muted mb-1">审核人：{{ oral_image.reviewer.username }} | {{ oral_image.reviewed_at|beijing_time }}</div>
+                    {% endif %}
+                    {% if oral_image.review_notes %}
+                    <div class="alert alert-danger py-1 px-2 mb-0 mt-1">
+                        <strong>驳回原因：</strong>{{ oral_image.review_notes }}
+                    </div>
+                    <div class="small text-muted mt-1">💡 请根据审核意见修改后重新点击"完成此图片标注"提交审核</div>
+                    {% endif %}
+                </div>
+            </div>
+            {% elif oral_image.review_status == 'pending' %}
+            <div class="d-flex align-items-center">
+                <i class="bi bi-hourglass-split text-warning fs-4 me-2"></i>
+                <div>
+                    <strong class="text-warning">待审核</strong>
+                    <div class="small text-muted">图片已完成标注，等待审核人员审核</div>
+                </div>
+            </div>
+            {% else %}
+            <div class="d-flex align-items-center">
+                <i class="bi bi-pencil-square text-secondary fs-4 me-2"></i>
+                <div>
+                    <strong>标注中</strong>
+                    <div class="small text-muted">完成标注后将提交审核</div>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    
+    <div class="row">
+        <div class="col-md-9">
+            <div class="card">
+                <div class="card-header bg-success text-white">
+                    <h5 class="mb-0">
+                        <i class="bi bi-image"></i> 图片标注区域 - 曲线模式
+                    </h5>
+                </div>
+                <div class="card-body" style="overflow: auto;">
+                    <div class="alert alert-info py-2 mb-3">
+                        <strong><i class="bi bi-info-circle"></i> 操作说明：</strong><br>
+                        <i class="bi bi-pencil"></i> <strong>自由绘制</strong>：按住鼠标左键拖动绘制曲线，松开完成
+                    </div>
+                    <div id="imageContainer">
+                        <img src="{{ url_for('static', filename=oral_image.image_path) }}" id="oralImage" alt="口腔图片">
+                        <canvas id="canvas"></canvas>
+                    </div>
+                </div>
+                <div class="card-footer">
+                    <div class="d-flex gap-2 flex-wrap mb-2">
+                        <button type="button" class="btn btn-primary" id="saveBtn">
+                            <i class="bi bi-save"></i> 保存标注
+                        </button>
+                        <button type="button" class="btn btn-success" id="completeBtn">
+                            <i class="bi bi-check-circle"></i> 完成此图片标注
+                        </button>
+                        <button type="button" class="btn btn-warning" id="clearBtn">
+                            <i class="bi bi-trash"></i> 清除所有
+                        </button>
+                        
+                        <div class="btn-group ms-auto">
+                            <a href="{{ url_for('main.view_patient', patient_id=patient.id) }}" class="btn btn-secondary">
+                                <i class="bi bi-arrow-left"></i> 病人详情
+                            </a>
+                            <a href="{{ url_for('main.patients') }}" class="btn btn-outline-secondary">
+                                <i class="bi bi-list"></i> 列表
+                            </a>
+                        </div>
+                        
+                        {% if patient.medical_record %}
+                        <a href="{{ url_for('main.annotate_medical_record', patient_id=patient.id) }}" class="btn btn-info">
+                            <i class="bi bi-arrow-left-circle"></i> 切换到病历标注
+                        </a>
+                        {% endif %}
+                    </div>
+                    
+                    <!-- 显示其他口腔图片的快速切换 -->
+                    {% if patient.oral_images|length > 1 %}
+                    <div class="mt-2 pt-2 border-top">
+                        <small class="text-muted d-block mb-1">该病人的其他口腔图片:</small>
+                        <div class="btn-group btn-group-sm" role="group">
+                        {% for img in patient.oral_images %}
+                            {% if img.id == oral_image.id %}
+                            <button class="btn btn-success" disabled>图片{{loop.index}}</button>
+                            {% else %}
+                            <a href="{{ url_for('main.annotate_oral_image', patient_id=patient.id, image_id=img.id) }}" class="btn btn-outline-success">
+                                图片{{loop.index}}{% if img.annotations|length > 0 %} ✓{% endif %}
+                            </a>
+                            {% endif %}
+                        {% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        
+        <div class="col-md-3">
+            <div class="card sticky-top" style="top: 20px;">
+                <div class="card-header bg-info text-white">
+                    <h5 class="mb-0"><i class="bi bi-gear"></i> 标注工具</h5>
+                </div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label">病灶类型</label>
+                        <select class="form-select" id="lesionType">
+                            <option value="龋齿" data-color="#FF0000">龋齿</option>
+                            <option value="牙周炎" data-color="#FF6B6B">牙周炎</option>
+                            <option value="口腔溃疡" data-color="#FFA500">口腔溃疡</option>
+                            <option value="牙龈炎" data-color="#FFD700">牙龈炎</option>
+                            <option value="牙结石" data-color="#4ECDC4">牙结石</option>
+                            <option value="智齿" data-color="#95E1D3">智齿</option>
+                            <option value="根尖周炎" data-color="#9B59B6">根尖周炎</option>
+                            <option value="牙髓炎" data-color="#3498DB">牙髓炎</option>
+                            <option value="其他" data-color="#95A5A6">其他</option>
+                        </select>
+                        <div class="mt-2 p-2 border rounded text-center" id="colorPreview" style="background-color: #FF0000; color: white; font-weight: bold;">
+                            标注颜色：红色
+                        </div>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label class="form-label">备注</label>
+                        <textarea class="form-control" id="annotationNotes" rows="2" placeholder="可选，为当前选择的标注添加备注"></textarea>
+                    </div>
+                    
+                    <hr>
+                    
+                    <h6>已有标注列表 (<span id="annotationCount">0</span>)</h6>
+                    <div id="annotationsList" style="max-height: 300px; overflow-y: auto;">
+                        <!-- 动态生成 -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+$(document).ready(function() {
+    var canvas = document.getElementById('canvas');
+    var ctx = canvas.getContext('2d');
+    var img = document.getElementById('oralImage');
+    var imageContainer = document.getElementById('imageContainer');
+    
+    var annotations = [];
+    var currentColor = '#FF0000';
+    
+    // 自由绘制相关
+    var isDrawingFreehand = false;
+    var currentPath = [];
+    
+    var selectedAnnotationIndex = -1;
+    
+    // 病灶类型颜色映射
+    var lesionColors = {
+        '龋齿': '#FF0000',
+        '牙周炎': '#FF6B6B',
+        '口腔溃疡': '#FFA500',
+        '牙龈炎': '#FFD700',
+        '牙结石': '#4ECDC4',
+        '智齿': '#95E1D3',
+        '根尖周炎': '#9B59B6',
+        '牙髓炎': '#3498DB',
+        '其他': '#95A5A6'
+    };
+    
+    var colorNames = {
+        '#FF0000': '红色',
+        '#FF6B6B': '浅红色',
+        '#FFA500': '橙色',
+        '#FFD700': '金色',
+        '#4ECDC4': '青绿色',
+        '#95E1D3': '浅绿色',
+        '#9B59B6': '紫色',
+        '#3498DB': '蓝色',
+        '#95A5A6': '灰色'
+    };
+    
+    // 初始化画布大小
+    function initCanvas() {
+        canvas.width = img.width;
+        canvas.height = img.height;
+        loadAnnotations();
+    }
+    
+    // 图片加载完成后初始化
+    if (img.complete) {
+        initCanvas();
+    } else {
+        img.onload = initCanvas;
+    }
+    
+    // 更新颜色预览
+    function updateColorPreview() {
+        var lesionType = $('#lesionType').val();
+        var color = lesionColors[lesionType];
+        currentColor = color;
+        
+        var colorName = colorNames[color] || '未知';
+        var textColor = (color === '#FFD700' || color === '#95E1D3' || color === '#4ECDC4') ? 'black' : 'white';
+        
+        $('#colorPreview').css({
+            'background-color': color,
+            'color': textColor
+        }).text('标注颜色：' + colorName);
+    }
+    
+    // 病灶类型改变时更新颜色
+    $('#lesionType').change(function() {
+        updateColorPreview();
+    });
+    
+    // 初始化颜色预览
+    updateColorPreview();
+    
+    // 重置绘制状态
+    function resetDrawing() {
+        currentPath = [];
+        isDrawingFreehand = false;
+        redrawCanvas();
+    }
+    
+    // 获取鼠标相对画布的坐标
+    function getCanvasCoords(e) {
+        var rect = canvas.getBoundingClientRect();
+        return {
+            x: e.clientX - rect.left,
+            y: e.clientY - rect.top
+        };
+    }
+    
+    // 鼠标按下 - 自由绘制模式
+    canvas.addEventListener('mousedown', function(e) {
+        
+        var coords = getCanvasCoords(e);
+        isDrawingFreehand = true;
+        currentPath = [coords];
+    });
+    
+    // 鼠标移动 - 自由绘制模式
+    canvas.addEventListener('mousemove', function(e) {
+        if (!isDrawingFreehand) return;
+        
+        var coords = getCanvasCoords(e);
+        currentPath.push(coords);
+        
+        redrawCanvas();
+        drawCurrentPath();
+    });
+    
+    // 鼠标释放 - 自由绘制模式
+    canvas.addEventListener('mouseup', function(e) {
+        if (!isDrawingFreehand) return;
+        
+        if (currentPath.length < 3) {
+            resetDrawing();
+            return;
+        }
+        
+        finishFreehand();
+    });
+    
+    // 完成自由绘制
+    function finishFreehand() {
+        if (currentPath.length < 3) {
+            alert('路径太短，至少需要3个点');
+            resetDrawing();
+            return;
+        }
+        
+        var lesionType = $('#lesionType').val();
+        var notes = $('#annotationNotes').val();
+        
+        // 简化路径（每隔几个点取一个）以减少数据量
+        var simplifiedPath = [];
+        var step = Math.max(1, Math.floor(currentPath.length / 50));  // 最多50个点
+        for (var i = 0; i < currentPath.length; i += step) {
+            simplifiedPath.push(currentPath[i]);
+        }
+        if (simplifiedPath[simplifiedPath.length - 1] !== currentPath[currentPath.length - 1]) {
+            simplifiedPath.push(currentPath[currentPath.length - 1]);
+        }
+        
+        // 转换为相对坐标
+        var relativePoints = simplifiedPath.map(function(p) {
+            return {
+                x: p.x / canvas.width,
+                y: p.y / canvas.height
+            };
+        });
+        
+        annotations.push({
+            lesion_type: lesionType,
+            color: currentColor,
+            points: relativePoints,
+            notes: notes
+        });
+        
+        resetDrawing();
+        updateAnnotationsList();
+        $('#annotationNotes').val('');
+    }
+    
+    // 绘制当前路径
+    function drawCurrentPath() {
+        if (currentPath.length < 2) return;
+        
+        ctx.strokeStyle = currentColor;
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        
+        ctx.beginPath();
+        ctx.moveTo(currentPath[0].x, currentPath[0].y);
+        
+        for (var i = 1; i < currentPath.length; i++) {
+            ctx.lineTo(currentPath[i].x, currentPath[i].y);
+        }
+        
+        ctx.stroke();
+    }
+    
+    // 重绘画布
+    function redrawCanvas() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        // 绘制所有已完成的标注
+        annotations.forEach(function(ann, index) {
+            drawAnnotation(ann, index === selectedAnnotationIndex);
+        });
+    }
+    
+    // 绘制单个标注
+    function drawAnnotation(ann, isSelected) {
+        if (!ann.points || ann.points.length < 2) return;
+        
+        // 转换为绝对坐标
+        var points = ann.points.map(function(p) {
+            return {
+                x: p.x * canvas.width,
+                y: p.y * canvas.height
+            };
+        });
+        
+        ctx.strokeStyle = isSelected ? '#FFFF00' : ann.color;
+        ctx.fillStyle = (ann.color || '#FF0000') + '30';  // 半透明填充
+        ctx.lineWidth = isSelected ? 4 : 3;
+        
+        // 绘制多边形
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        
+        for (var i = 1; i < points.length; i++) {
+            ctx.lineTo(points[i].x, points[i].y);
+        }
+        
+        // 闭合路径
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        
+        // 绘制标签
+        var label = ann.lesion_type || '未知';
+        ctx.font = '16px Arial';
+        ctx.fillStyle = ann.color || '#FF0000';
+        var textWidth = ctx.measureText(label).width;
+        
+        // 在第一个点附近绘制标签
+        var labelX = points[0].x;
+        var labelY = Math.max(points[0].y - 10, 20);
+        
+        ctx.fillRect(labelX, labelY - 20, textWidth + 10, 25);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(label, labelX + 5, labelY - 2);
+    }
+    
+    // 更新标注列表
+    function updateAnnotationsList() {
+        var listHtml = '';
+        
+        if (annotations.length === 0) {
+            listHtml = '<p class="text-muted text-center">暂无标注</p>';
+        } else {
+            annotations.forEach(function(ann, index) {
+                var selected = index === selectedAnnotationIndex ? 'border-primary bg-light' : '';
+                listHtml += '<div class="card mb-2 ' + selected + '" style="cursor: pointer;" onclick="selectAnnotation(' + index + ')">';
+                listHtml += '  <div class="card-body p-2">';
+                listHtml += '    <div class="d-flex justify-content-between align-items-center">';
+                listHtml += '      <div>';
+                listHtml += '        <span class="badge" style="background-color: ' + ann.color + '">' + ann.lesion_type + '</span>';
+                listHtml += '        <small class="text-muted ms-2">' + ann.points.length + '个点</small>';
+                if (ann.notes) {
+                    listHtml += '        <div class="small text-muted mt-1">' + ann.notes + '</div>';
+                }
+                listHtml += '      </div>';
+                listHtml += '      <button class="btn btn-sm btn-outline-danger" onclick="deleteAnnotation(' + index + '); event.stopPropagation();">';
+                listHtml += '        <i class="bi bi-trash"></i>';
+                listHtml += '      </button>';
+                listHtml += '    </div>';
+                listHtml += '  </div>';
+                listHtml += '</div>';
+            });
+        }
+        
+        $('#annotationsList').html(listHtml);
+        $('#annotationCount').text(annotations.length);
+        redrawCanvas();
+    }
+    
+    // 选择标注
+    window.selectAnnotation = function(index) {
+        selectedAnnotationIndex = index;
+        var ann = annotations[index];
+        
+        $('#lesionType').val(ann.lesion_type);
+        updateColorPreview();
+        $('#annotationNotes').val(ann.notes || '');
+        
+        redrawCanvas();
+    };
+    
+    // 删除标注
+    window.deleteAnnotation = function(index) {
+        if (confirm('确定删除此标注吗？')) {
+            annotations.splice(index, 1);
+            if (selectedAnnotationIndex === index) {
+                selectedAnnotationIndex = -1;
+            } else if (selectedAnnotationIndex > index) {
+                selectedAnnotationIndex--;
+            }
+            updateAnnotationsList();
+        }
+    };
+    
+    // 加载已有标注
+    function loadAnnotations() {
+        $.ajax({
+            url: '{{ url_for("main.get_annotations", patient_id=patient.id, image_id=oral_image.id) }}',
+            type: 'GET',
+            success: function(response) {
+                if (response.success) {
+                    annotations = response.annotations;
+                    updateAnnotationsList();
+                    redrawCanvas();
+                } else {
+                    console.error('加载标注失败:', response.message);
+                }
+            },
+            error: function(xhr, status, error) {
+                console.error('加载标注失败:', error);
+            }
+        });
+    }
+    
+    // 保存标注
+    $('#saveBtn').click(function() {
+        // 重置当前绘制
+        resetDrawing();
+        
+        $.ajax({
+            url: '{{ url_for("main.save_annotations", patient_id=patient.id, image_id=oral_image.id) }}',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                annotations: annotations
+            }),
+            success: function(response) {
+                if (response.success) {
+                    alert('标注保存成功！');
+                } else {
+                    alert('保存失败：' + response.message);
+                }
+            },
+            error: function(xhr, status, error) {
+                alert('保存失败，请重试。错误：' + error);
+            }
+        });
+    });
+    
+    // 完成标注
+    $('#completeBtn').click(function() {
+        if (annotations.length === 0) {
+            alert('请至少添加一个标注');
+            return;
+        }
+        
+        if (!confirm('确认完成此图片的标注吗？完成后将提交审核。')) {
+            return;
+        }
+        
+        // 重置当前绘制
+        resetDrawing();
+        
+        $.ajax({
+            url: '{{ url_for("main.complete_oral_image", patient_id=patient.id, image_id=oral_image.id) }}',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                annotations: annotations
+            }),
+            success: function(response) {
+                if (response.success) {
+                    alert('图片标注已完成并提交审核！');
+                    window.location.href = '{{ url_for("main.view_patient", patient_id=patient.id) }}';
+                } else {
+                    alert('操作失败：' + response.message);
+                }
+            },
+            error: function(xhr, status, error) {
+                alert('操作失败，请重试。错误：' + error);
+            }
+        });
+    });
+    
+    // 清除所有标注
+    $('#clearBtn').click(function() {
+        if (annotations.length === 0) {
+            alert('当前没有标注');
+            return;
+        }
+        
+        if (confirm('确定清除所有标注吗？此操作不可撤销。')) {
+            annotations = [];
+            selectedAnnotationIndex = -1;
+            resetDrawing();
+            updateAnnotationsList();
+            alert('已清除所有标注（未保存）');
+        }
+    });
+    
+});
+</script>
+{% endblock %}

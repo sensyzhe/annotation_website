@@ -1,0 +1,952 @@
+{% extends "base.html" %}
+
+{% block title %}病历标注 - 口腔医学数据标注系统{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-4">
+    <div class="row">
+        <!-- 左侧：病历图片 -->
+        <div class="col-md-5">
+            <div class="card sticky-top" style="top: 20px;">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0"><i class="bi bi-image"></i> 病历图片
+                        {% if record.images %}
+                        <span class="badge bg-light text-dark ms-2">{{ record.images|length }}张</span>
+                        {% endif %}
+                    </h5>
+                </div>
+                <div class="card-body p-0">
+                    {% if record.images %}
+                    <!-- 多张图片：手动切换（不自动轮播） -->
+                    <div id="medicalImageCarousel" class="carousel slide" data-bs-ride="false">
+                        <div class="carousel-inner">
+                            {% for img in record.images|sort(attribute='image_order') %}
+                            <div class="carousel-item {% if loop.first %}active{% endif %}">
+                                <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid w-100" alt="病历图片 {{ loop.index }}" style="max-height: 60vh; object-fit: contain; cursor: pointer;" onclick="showImagePreview('{{ url_for('static', filename=img.image_path) }}')">
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% if record.images|length > 1 %}
+                        <button class="carousel-control-prev" type="button" data-bs-target="#medicalImageCarousel" data-bs-slide="prev">
+                            <span class="carousel-control-prev-icon" aria-hidden="true"></span>
+                            <span class="visually-hidden">上一张</span>
+                        </button>
+                        <button class="carousel-control-next" type="button" data-bs-target="#medicalImageCarousel" data-bs-slide="next">
+                            <span class="carousel-control-next-icon" aria-hidden="true"></span>
+                            <span class="visually-hidden">下一张</span>
+                        </button>
+                        <!-- 缩略图导航 -->
+                        <div class="p-2 bg-light border-top">
+                            <div class="d-flex justify-content-center gap-1 flex-wrap">
+                                {% for img in record.images|sort(attribute='image_order') %}
+                                <img src="{{ url_for('static', filename=img.image_path) }}" class="img-thumbnail" style="width: 60px; height: 60px; object-fit: cover; cursor: pointer; {% if loop.first %}border-primary border-2{% else %}opacity-50{% endif %}" alt="缩略图{{ loop.index }}" onclick="switchToImage({{ loop.index0 }})">
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% elif record.image_path %}
+                    <!-- 单张图片：兼容旧数据 -->
+                    <img src="{{ url_for('static', filename=record.image_path) }}" class="img-fluid w-100 rounded border" alt="病历图片" id="medicalImage" style="max-height: 70vh; object-fit: contain; cursor: pointer;" onclick="showImagePreview('{{ url_for('static', filename=record.image_path) }}')">
+                    {% else %}
+                    <div class="p-5 text-center text-muted">
+                        <i class="bi bi-image fs-1 d-block mb-2"></i>
+                        <p>暂无病历图片</p>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        
+        <!-- 右侧：标注表单 -->
+        <div class="col-md-7">
+            <!-- 审核状态栏 -->
+            <div class="card mb-3 {% if record.review_status == 'rejected' %}border-danger{% elif record.review_status == 'approved' %}border-success{% else %}border-secondary{% endif %}">
+                <div class="card-header {% if record.review_status == 'rejected' %}bg-danger text-white{% elif record.review_status == 'approved' %}bg-success text-white{% else %}bg-secondary text-white{% endif %}">
+                    <h6 class="mb-0"><i class="bi bi-clipboard-check"></i> 审核状态</h6>
+                </div>
+                <div class="card-body py-2">
+                    {% if record.review_status == 'approved' %}
+                    <div class="d-flex align-items-center">
+                        <i class="bi bi-check-circle-fill text-success fs-4 me-2"></i>
+                        <div>
+                            <strong class="text-success">审核已通过</strong>
+                            {% if record.reviewer %}
+                            <div class="small text-muted">审核人：{{ record.reviewer.username }} | {{ record.reviewed_at|beijing_time }}</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% elif record.review_status == 'rejected' %}
+                    <div class="d-flex align-items-start">
+                        <i class="bi bi-x-circle-fill text-danger fs-4 me-2"></i>
+                        <div class="flex-grow-1">
+                            <strong class="text-danger">审核未通过</strong>
+                            {% if record.reviewer %}
+                            <div class="small text-muted mb-1">审核人：{{ record.reviewer.username }} | {{ record.reviewed_at|beijing_time }}</div>
+                            {% endif %}
+                            {% if record.review_notes %}
+                            <div class="alert alert-danger py-1 px-2 mb-0 mt-1">
+                                <strong>驳回原因：</strong>{{ record.review_notes }}
+                            </div>
+                            <div class="small text-muted mt-1">💡 请根据审核意见修改后重新点击"完成病历标注"提交审核</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% elif record.review_status == 'pending' %}
+                    <div class="d-flex align-items-center">
+                        <i class="bi bi-hourglass-split text-warning fs-4 me-2"></i>
+                        <div>
+                            <strong class="text-warning">待审核</strong>
+                            <div class="small text-muted">病历已完成标注，等待审核人员审核</div>
+                        </div>
+                    </div>
+                    {% else %}
+                    <div class="d-flex align-items-center">
+                        <i class="bi bi-pencil-square text-secondary fs-4 me-2"></i>
+                        <div>
+                            <strong>标注中</strong>
+                            <div class="small text-muted">完成标注后将提交审核</div>
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+            
+            <!-- 标注表单 -->
+            <div class="card">
+                <div class="card-header bg-success text-white">
+                    <h5 class="mb-0"><i class="bi bi-clipboard-data"></i> 病历信息 - 病人 #{{ patient.id }}</h5>
+                </div>
+                <div class="card-body" style="max-height: 70vh; overflow-y: auto;">
+                    <!-- 显示多张病历图片 -->
+                    {% if record.images %}
+                    <div class="mb-3">
+                        <h6 class="mb-2"><i class="bi bi-images"></i> 病历图片（{{ record.images|length }}张）</h6>
+                        <div class="row">
+                            {% for img in record.images|sort(attribute='image_order') %}
+                            <div class="col-md-6 mb-2">
+                                <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid rounded border" alt="病历图片 {{ loop.index }}" style="cursor: pointer; max-height: 300px; object-fit: contain;" onclick="showImagePreview('{{ url_for('static', filename=img.image_path) }}')">
+                                <small class="text-muted d-block text-center mt-1">图片 {{ loop.index }}</small>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% elif record.image_path %}
+                    <!-- 兼容旧数据：只有单张图片 -->
+                    <div class="mb-3">
+                        <img src="{{ url_for('static', filename=record.image_path) }}" class="img-fluid rounded border mb-2" alt="病历" style="cursor: pointer;" onclick="showImagePreview('{{ url_for('static', filename=record.image_path) }}')">
+                    </div>
+                    {% endif %}
+                    
+                    <form id="recordForm">
+                        
+                        <!-- 1. 口腔一般情况 -->
+                        <div class="card mb-3">
+                            <div class="card-header bg-light">
+                                <strong>1. 口腔一般情况</strong>
+                            </div>
+                            <div class="card-body">
+                                <div class="mb-3">
+                                    <label class="form-label">口腔卫生</label>
+                                    <div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="oral_hygiene" value="好" {% if record.oral_hygiene == '好' %}checked{% endif %}>
+                                            <label class="form-check-label">好</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="oral_hygiene" value="中" {% if record.oral_hygiene == '中' %}checked{% endif %}>
+                                            <label class="form-check-label">中</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="oral_hygiene" value="差" {% if record.oral_hygiene == '差' %}checked{% endif %}>
+                                            <label class="form-check-label">差</label>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">牙周</label>
+                                    <input type="text" class="form-control" name="periodontal" value="{{ record.periodontal or '' }}">
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">龋齿</label>
+                                    <input type="text" class="form-control" name="dental_caries" value="{{ record.dental_caries or '' }}">
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">滞留乳牙</label>
+                                    <input type="text" class="form-control" name="retained_deciduous_teeth" value="{{ record.retained_deciduous_teeth or '' }}">
+                                </div>
+                        <div class="mb-3">
+                                    <label class="form-label">早失牙</label>
+                                    <input type="text" class="form-control" name="early_lost_teeth" value="{{ record.early_lost_teeth or '' }}">
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 2. 𬌗类型 -->
+                        <div class="card mb-3">
+                            <div class="card-header bg-light">
+                                <strong>2. 𬌗类型</strong>
+                            </div>
+                            <div class="card-body">
+                                <div class="form-check form-check-inline">
+                                    <input class="form-check-input" type="radio" name="occlusion_type" value="乳" {% if record.occlusion_type == '乳' %}checked{% endif %}>
+                                    <label class="form-check-label">乳</label>
+                                </div>
+                                <div class="form-check form-check-inline">
+                                    <input class="form-check-input" type="radio" name="occlusion_type" value="替" {% if record.occlusion_type == '替' %}checked{% endif %}>
+                                    <label class="form-check-label">替</label>
+                                </div>
+                                <div class="form-check form-check-inline">
+                                    <input class="form-check-input" type="radio" name="occlusion_type" value="恒" {% if record.occlusion_type == '恒' %}checked{% endif %}>
+                                    <label class="form-check-label">恒</label>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 3. 磨牙关系 -->
+                        <div class="card mb-3">
+                            <div class="card-header bg-light">
+                                <strong>3. 磨牙关系</strong>
+                            </div>
+                            <div class="card-body">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="molar_relationship" value="1中性" {% if record.molar_relationship == '1中性' %}checked{% endif %}>
+                                    <label class="form-check-label">1. 中性</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="molar_relationship" value="2中性偏近中" {% if record.molar_relationship == '2中性偏近中' %}checked{% endif %}>
+                                    <label class="form-check-label">2. 中性偏近中</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="molar_relationship" value="3近中尖对尖" {% if record.molar_relationship == '3近中尖对尖' %}checked{% endif %}>
+                                    <label class="form-check-label">3. 近中尖对尖</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="molar_relationship" value="4完全近中" {% if record.molar_relationship == '4完全近中' %}checked{% endif %}>
+                                    <label class="form-check-label">4. 完全近中</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="molar_relationship" value="5近中超过一个牙尖" {% if record.molar_relationship == '5近中超过一个牙尖' %}checked{% endif %}>
+                                    <label class="form-check-label">5. 近中超过一个牙尖</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="molar_relationship" value="6中性偏远中" {% if record.molar_relationship == '6中性偏远中' %}checked{% endif %}>
+                                    <label class="form-check-label">6. 中性偏远中</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="molar_relationship" value="7远中尖对尖" {% if record.molar_relationship == '7远中尖对尖' %}checked{% endif %}>
+                                    <label class="form-check-label">7. 远中尖对尖</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="molar_relationship" value="8完全远中" {% if record.molar_relationship == '8完全远中' %}checked{% endif %}>
+                                    <label class="form-check-label">8. 完全远中</label>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 4. 前牙覆𬌗 -->
+                        <div class="card mb-3">
+                            <div class="card-header bg-light">
+                                <strong>4. 前牙覆𬌗</strong>
+                            </div>
+                            <div class="card-body">
+                                <div class="mb-3">
+                                    <label class="form-label">前牙覆𬌗</label>
+                                    <div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="anterior_overbite" value="正常" {% if record.anterior_overbite == '正常' %}checked{% endif %}>
+                                            <label class="form-check-label">正常</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="anterior_overbite" value="I°" {% if record.anterior_overbite == 'I°' %}checked{% endif %}>
+                                            <label class="form-check-label">I°</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="anterior_overbite" value="II°" {% if record.anterior_overbite == 'II°' %}checked{% endif %}>
+                                            <label class="form-check-label">II°</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="anterior_overbite" value="III°" {% if record.anterior_overbite == 'III°' %}checked{% endif %}>
+                                            <label class="form-check-label">III°</label>
+                                        </div>
+                                    </div>
+                                </div>
+                        <div class="mb-3">
+                                    <label class="form-label">咬伤龈肉</label>
+                                    <div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="gingival_bite" value="+" {% if record.gingival_bite == '+' %}checked{% endif %}>
+                                            <label class="form-check-label">+</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="gingival_bite" value="-" {% if record.gingival_bite == '-' %}checked{% endif %}>
+                                            <label class="form-check-label">-</label>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 5. 前牙覆盖 -->
+                        <div class="card mb-3">
+                            <div class="card-header bg-light">
+                                <strong>5. 前牙覆盖</strong>
+                            </div>
+                            <div class="card-body">
+                                <div class="mb-2">
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="radio" name="anterior_overjet" value="正常" {% if record.anterior_overjet == '正常' %}checked{% endif %}>
+                                        <label class="form-check-label">正常</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="radio" name="anterior_overjet" value="I°" {% if record.anterior_overjet == 'I°' %}checked{% endif %}>
+                                        <label class="form-check-label">I°</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="radio" name="anterior_overjet" value="II°" {% if record.anterior_overjet == 'II°' %}checked{% endif %}>
+                                        <label class="form-check-label">II°</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="radio" name="anterior_overjet" value="III°" {% if record.anterior_overjet == 'III°' %}checked{% endif %}>
+                                        <label class="form-check-label">III°</label>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="form-label">测量值 (mm)</label>
+                                    <input type="text" class="form-control" name="anterior_overjet_mm" value="{{ record.anterior_overjet_mm or '' }}" placeholder="输入测量值">
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 6. 前牙开𬌗 -->
+                        <div class="card mb-3">
+                            <div class="card-header bg-light">
+                                <strong>6. 前牙开𬌗</strong>
+                            </div>
+                            <div class="card-body">
+                                <div class="mb-2">
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="radio" name="anterior_open_bite" value="I°" {% if record.anterior_open_bite == 'I°' %}checked{% endif %}>
+                                        <label class="form-check-label">I°</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="radio" name="anterior_open_bite" value="II°" {% if record.anterior_open_bite == 'II°' %}checked{% endif %}>
+                                        <label class="form-check-label">II°</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="radio" name="anterior_open_bite" value="III°" {% if record.anterior_open_bite == 'III°' %}checked{% endif %}>
+                                        <label class="form-check-label">III°</label>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="form-label">测量值 (mm)</label>
+                                    <input type="text" class="form-control" name="anterior_open_bite_mm" value="{{ record.anterior_open_bite_mm or '' }}" placeholder="输入测量值">
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 7. 牙列拥挤 -->
+                        <div class="card mb-3">
+                            <div class="card-header bg-light">
+                                <strong>7. 牙列拥挤</strong>
+                            </div>
+                            <div class="card-body">
+                        <div class="mb-3">
+                                    <label class="form-label"><strong>上牙弓</strong></label>
+                                    <div class="mb-2">
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="upper_crowding" value="I°" {% if record.upper_crowding == 'I°' %}checked{% endif %}>
+                                            <label class="form-check-label">I°</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="upper_crowding" value="II°" {% if record.upper_crowding == 'II°' %}checked{% endif %}>
+                                            <label class="form-check-label">II°</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="upper_crowding" value="III°" {% if record.upper_crowding == 'III°' %}checked{% endif %}>
+                                            <label class="form-check-label">III°</label>
+                                        </div>
+                                    </div>
+                                    <input type="text" class="form-control" name="upper_crowding_mm" value="{{ record.upper_crowding_mm or '' }}" placeholder="测量值 (mm)">
+                                </div>
+                                <div>
+                                    <label class="form-label"><strong>下牙弓</strong></label>
+                                    <div class="mb-2">
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="lower_crowding" value="I°" {% if record.lower_crowding == 'I°' %}checked{% endif %}>
+                                            <label class="form-check-label">I°</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="lower_crowding" value="II°" {% if record.lower_crowding == 'II°' %}checked{% endif %}>
+                                            <label class="form-check-label">II°</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="lower_crowding" value="III°" {% if record.lower_crowding == 'III°' %}checked{% endif %}>
+                                            <label class="form-check-label">III°</label>
+                                        </div>
+                                    </div>
+                                    <input type="text" class="form-control" name="lower_crowding_mm" value="{{ record.lower_crowding_mm or '' }}" placeholder="测量值 (mm)">
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 8. 牙弓特征 -->
+                        <div class="card mb-3">
+                            <div class="card-header bg-light">
+                                <strong>8. 牙弓特征</strong>
+                            </div>
+                            <div class="card-body">
+                        <div class="mb-3">
+                                    <label class="form-label">牙弓宽度</label>
+                                    <input type="text" class="form-control" name="arch_width" value="{{ record.arch_width or '' }}">
+                                </div>
+                                <div>
+                                    <label class="form-label">纵𬌗曲线</label>
+                                    <input type="text" class="form-control" name="occlusal_curve" value="{{ record.occlusal_curve or '' }}">
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 9. 错𬌗牙齿 -->
+                        <div class="card mb-3">
+                            <div class="card-header bg-light">
+                                <strong>9. 错𬌗牙齿</strong>
+                            </div>
+                            <div class="card-body">
+                                <div class="row">
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">反𬌗</label>
+                                        <input type="text" class="form-control" name="crossbite" value="{{ record.crossbite or '' }}">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">唇颊向</label>
+                                        <input type="text" class="form-control" name="labial_buccal" value="{{ record.labial_buccal or '' }}">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">舌腭向</label>
+                                        <input type="text" class="form-control" name="lingual_palatal" value="{{ record.lingual_palatal or '' }}">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">低位</label>
+                                        <input type="text" class="form-control" name="infraposition" value="{{ record.infraposition or '' }}">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">高位</label>
+                                        <input type="text" class="form-control" name="supraposition" value="{{ record.supraposition or '' }}">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">下颌后退</label>
+                                        <div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="radio" name="mandibular_retrusion" value="可" {% if record.mandibular_retrusion == '可' %}checked{% endif %}>
+                                                <label class="form-check-label">可</label>
+                                            </div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="radio" name="mandibular_retrusion" value="否" {% if record.mandibular_retrusion == '否' %}checked{% endif %}>
+                                                <label class="form-check-label">否</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">开𬌗</label>
+                                        <input type="text" class="form-control" name="open_bite" value="{{ record.open_bite or '' }}">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">拥挤</label>
+                                        <input type="text" class="form-control" name="crowding" value="{{ record.crowding or '' }}">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">(正、反)锁𬌗</label>
+                                        <input type="text" class="form-control" name="scissors_bite" value="{{ record.scissors_bite or '' }}">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">扭转</label>
+                                        <input type="text" class="form-control" name="rotation" value="{{ record.rotation or '' }}">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">内翻</label>
+                                        <input type="text" class="form-control" name="inversion" value="{{ record.inversion or '' }}">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">外翻</label>
+                                        <input type="text" class="form-control" name="eversion" value="{{ record.eversion or '' }}">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">多生牙</label>
+                                        <input type="text" class="form-control" name="supernumerary_teeth" value="{{ record.supernumerary_teeth or '' }}">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">先天缺失</label>
+                                        <input type="text" class="form-control" name="congenital_missing" value="{{ record.congenital_missing or '' }}">
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">发育不良</label>
+                                        <input type="text" class="form-control" name="hypoplasia" value="{{ record.hypoplasia or '' }}">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 10. 中线 -->
+                        <div class="card mb-3">
+                            <div class="card-header bg-light">
+                                <strong>10. 中线</strong>
+                            </div>
+                            <div class="card-body">
+                        <div class="mb-3">
+                                    <label class="form-label"><strong>上</strong></label>
+                                    <div class="mb-2">
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="upper_midline" value="正" {% if record.upper_midline == '正' %}checked{% endif %}>
+                                            <label class="form-check-label">正</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="upper_midline" value="左偏" {% if record.upper_midline == '左偏' %}checked{% endif %}>
+                                            <label class="form-check-label">左偏</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="upper_midline" value="右偏" {% if record.upper_midline == '右偏' %}checked{% endif %}>
+                                            <label class="form-check-label">右偏</label>
+                                        </div>
+                                    </div>
+                                    <input type="text" class="form-control" name="upper_midline_mm" value="{{ record.upper_midline_mm or '' }}" placeholder="偏移量 (mm)">
+                                </div>
+                                <div>
+                                    <label class="form-label"><strong>下</strong></label>
+                                    <div class="mb-2">
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="lower_midline" value="正" {% if record.lower_midline == '正' %}checked{% endif %}>
+                                            <label class="form-check-label">正</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="lower_midline" value="左偏" {% if record.lower_midline == '左偏' %}checked{% endif %}>
+                                            <label class="form-check-label">左偏</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="lower_midline" value="右偏" {% if record.lower_midline == '右偏' %}checked{% endif %}>
+                                            <label class="form-check-label">右偏</label>
+                                        </div>
+                                    </div>
+                                    <input type="text" class="form-control" name="lower_midline_mm" value="{{ record.lower_midline_mm or '' }}" placeholder="偏移量 (mm)">
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 11. 其他 -->
+                        <div class="card mb-3">
+                            <div class="card-header bg-light">
+                                <strong>11. 其他</strong>
+                            </div>
+                            <div class="card-body">
+                                <textarea class="form-control" name="other_notes" rows="3">{{ record.other_notes or '' }}</textarea>
+                            </div>
+                        </div>
+                        
+                        <!-- 12. 颌体 -->
+                        <div class="card mb-3">
+                            <div class="card-header bg-light">
+                                <strong>12. 颌体</strong>
+                            </div>
+                            <div class="card-body">
+                        <div class="mb-3">
+                                    <label class="form-label"><strong>上颌</strong></label>
+                                    <div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="maxilla" value="正常" {% if record.maxilla == '正常' %}checked{% endif %}>
+                                            <label class="form-check-label">正常</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="maxilla" value="前突" {% if record.maxilla == '前突' %}checked{% endif %}>
+                                            <label class="form-check-label">前突</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="maxilla" value="后缩" {% if record.maxilla == '后缩' %}checked{% endif %}>
+                                            <label class="form-check-label">后缩</label>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="form-label"><strong>下颌</strong></label>
+                                    <div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="mandible" value="正常" {% if record.mandible == '正常' %}checked{% endif %}>
+                                            <label class="form-check-label">正常</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="mandible" value="前突" {% if record.mandible == '前突' %}checked{% endif %}>
+                                            <label class="form-check-label">前突</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="mandible" value="后缩" {% if record.mandible == '后缩' %}checked{% endif %}>
+                                            <label class="form-check-label">后缩</label>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 13. 齿槽座 -->
+                        <div class="card mb-3">
+                            <div class="card-header bg-light">
+                                <strong>13. 齿槽座</strong>
+                            </div>
+                            <div class="card-body">
+                        <div class="mb-3">
+                                    <label class="form-label"><strong>上</strong></label>
+                                    <div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="upper_alveolar" value="丰满" {% if record.upper_alveolar == '丰满' %}checked{% endif %}>
+                                            <label class="form-check-label">丰满</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="upper_alveolar" value="欠丰满" {% if record.upper_alveolar == '欠丰满' %}checked{% endif %}>
+                                            <label class="form-check-label">欠丰满</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="upper_alveolar" value="凹陷" {% if record.upper_alveolar == '凹陷' %}checked{% endif %}>
+                                            <label class="form-check-label">凹陷</label>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="form-label"><strong>下</strong></label>
+                                    <div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="lower_alveolar" value="丰满" {% if record.lower_alveolar == '丰满' %}checked{% endif %}>
+                                            <label class="form-check-label">丰满</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="lower_alveolar" value="欠丰满" {% if record.lower_alveolar == '欠丰满' %}checked{% endif %}>
+                                            <label class="form-check-label">欠丰满</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="lower_alveolar" value="凹陷" {% if record.lower_alveolar == '凹陷' %}checked{% endif %}>
+                                            <label class="form-check-label">凹陷</label>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 14. 面部 -->
+                        <div class="card mb-3">
+                            <div class="card-header bg-light">
+                                <strong>14. 面部</strong>
+                            </div>
+                            <div class="card-body">
+                        <div class="mb-3">
+                                    <label class="form-label">面部对称性</label>
+                                    <div class="mb-2">
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="facial_symmetry" value="对称" {% if record.facial_symmetry == '对称' %}checked{% endif %}>
+                                            <label class="form-check-label">对称</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="facial_symmetry" value="颊左偏" {% if record.facial_symmetry == '颊左偏' %}checked{% endif %}>
+                                            <label class="form-check-label">颊左偏</label>
+                                        </div>
+                                        <div class="form-check form-check-inline">
+                                            <input class="form-check-input" type="radio" name="facial_symmetry" value="颊右偏" {% if record.facial_symmetry == '颊右偏' %}checked{% endif %}>
+                                            <label class="form-check-label">颊右偏</label>
+                                        </div>
+                                    </div>
+                                    <input type="text" class="form-control" name="facial_symmetry_mm" value="{{ record.facial_symmetry_mm or '' }}" placeholder="偏移量 (mm)">
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">面中1/3</label>
+                                        <div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="radio" name="middle_third" value="正常" {% if record.middle_third == '正常' %}checked{% endif %}>
+                                                <label class="form-check-label">正常</label>
+                                            </div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="radio" name="middle_third" value="凹陷" {% if record.middle_third == '凹陷' %}checked{% endif %}>
+                                                <label class="form-check-label">凹陷</label>
+                                            </div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="radio" name="middle_third" value="过突" {% if record.middle_third == '过突' %}checked{% endif %}>
+                                                <label class="form-check-label">过突</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">面下1/3</label>
+                                        <div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="radio" name="lower_third" value="正常" {% if record.lower_third == '正常' %}checked{% endif %}>
+                                                <label class="form-check-label">正常</label>
+                                            </div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="radio" name="lower_third" value="过短" {% if record.lower_third == '过短' %}checked{% endif %}>
+                                                <label class="form-check-label">过短</label>
+                                            </div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="radio" name="lower_third" value="过长" {% if record.lower_third == '过长' %}checked{% endif %}>
+                                                <label class="form-check-label">过长</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">颊唇沟</label>
+                                        <div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="radio" name="nasolabial_fold" value="无" {% if record.nasolabial_fold == '无' %}checked{% endif %}>
+                                                <label class="form-check-label">无</label>
+                                            </div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="radio" name="nasolabial_fold" value="明显" {% if record.nasolabial_fold == '明显' %}checked{% endif %}>
+                                                <label class="form-check-label">明显</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">开唇露齿</label>
+                                        <div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="radio" name="lip_incompetence" value="轻" {% if record.lip_incompetence == '轻' %}checked{% endif %}>
+                                                <label class="form-check-label">轻</label>
+                                            </div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="radio" name="lip_incompetence" value="中" {% if record.lip_incompetence == '中' %}checked{% endif %}>
+                                                <label class="form-check-label">中</label>
+                                            </div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="radio" name="lip_incompetence" value="重" {% if record.lip_incompetence == '重' %}checked{% endif %}>
+                                                <label class="form-check-label">重</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6 mb-3">
+                                        <label class="form-label">颊窝</label>
+                                        <div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="radio" name="buccal_fossa" value="无" {% if record.buccal_fossa == '无' %}checked{% endif %}>
+                                                <label class="form-check-label">无</label>
+                                            </div>
+                                            <div class="form-check form-check-inline">
+                                                <input class="form-check-input" type="radio" name="buccal_fossa" value="明显" {% if record.buccal_fossa == '明显' %}checked{% endif %}>
+                                                <label class="form-check-label">明显</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-12 mb-3">
+                                        <label class="form-label">关节检查</label>
+                                        <textarea class="form-control" name="joint_examination" rows="2">{{ record.joint_examination or '' }}</textarea>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 操作按钮 -->
+                        <div class="d-grid gap-2">
+                            <button type="submit" class="btn btn-primary btn-lg">
+                                <i class="bi bi-save"></i> 保存标注
+                            </button>
+                            
+                            <button type="button" class="btn btn-success btn-lg" id="completeBtn">
+                                <i class="bi bi-check-circle"></i> 完成病历标注
+                            </button>
+                            
+                            <div class="btn-group w-100">
+                                <a href="{{ url_for('main.view_patient', patient_id=patient.id) }}" class="btn btn-secondary">
+                                    <i class="bi bi-arrow-left"></i> 病人详情
+                                </a>
+                                <a href="{{ url_for('main.patients') }}" class="btn btn-outline-secondary">
+                                    <i class="bi bi-list"></i> 列表
+                                </a>
+                            </div>
+                            
+                            {% if patient.oral_images %}
+                            <a href="{{ url_for('main.annotate_oral_image', patient_id=patient.id, image_id=patient.oral_images[0].id) }}" class="btn btn-info">
+                                <i class="bi bi-arrow-right-circle"></i> 切换到口腔图片标注
+                            </a>
+                            {% endif %}
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// 图片预览功能（全局函数，供onclick调用）
+function showImagePreview(imageSrc) {
+    // 创建一个简单的预览模态框
+    var modal = document.getElementById('imgPreviewModal');
+    if (!modal) {
+        // 如果不存在，创建模态框
+        modal = document.createElement('div');
+        modal.className = 'modal fade';
+        modal.id = 'imgPreviewModal';
+        modal.setAttribute('tabindex', '-1');
+        modal.innerHTML = `
+            <div class="modal-dialog modal-lg modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">病历图片预览</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body text-center">
+                        <img id="previewImg" src="" class="img-fluid" alt="预览">
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    }
+    
+    document.getElementById('previewImg').src = imageSrc;
+    var bsModal = new bootstrap.Modal(modal);
+    bsModal.show();
+}
+
+// 切换图片（用于缩略图点击，全局函数）
+function switchToImage(index) {
+    var carousel = document.getElementById('medicalImageCarousel');
+    if (carousel) {
+        var bsCarousel = bootstrap.Carousel.getInstance(carousel);
+        if (!bsCarousel) {
+            bsCarousel = new bootstrap.Carousel(carousel, { ride: false });  // 禁用自动播放
+        }
+        bsCarousel.to(index);
+        
+        // 更新缩略图高亮
+        var thumbnails = carousel.parentElement.querySelectorAll('.img-thumbnail');
+        thumbnails.forEach(function(thumb, idx) {
+            if (idx === index) {
+                thumb.classList.add('border-primary', 'border-2');
+                thumb.style.opacity = '1';
+            } else {
+                thumb.classList.remove('border-primary', 'border-2');
+                thumb.style.opacity = '0.5';
+            }
+        });
+    }
+}
+
+$(document).ready(function() {
+    // 控制偏移量输入框的启用/禁用
+    function toggleOffsetInput(radioName, offsetInputName, normalValues) {
+        var checkedValue = $('input[name="' + radioName + '"]:checked').val();
+        var offsetInput = $('input[name="' + offsetInputName + '"]');
+        
+        if (normalValues.includes(checkedValue)) {
+            // 选择了"正常"、"正"、"对称"等，禁用偏移量输入框并清空
+            offsetInput.prop('disabled', true).val('').css('background-color', '#e9ecef');
+        } else {
+            // 选择了其他选项，启用偏移量输入框
+            offsetInput.prop('disabled', false).css('background-color', '');
+        }
+    }
+    
+    // 前牙覆盖：选择"正常"时禁用测量值
+    $('input[name="anterior_overjet"]').change(function() {
+        toggleOffsetInput('anterior_overjet', 'anterior_overjet_mm', ['正常']);
+    });
+    
+    // 上中线：选择"正"时禁用偏移量
+    $('input[name="upper_midline"]').change(function() {
+        toggleOffsetInput('upper_midline', 'upper_midline_mm', ['正']);
+    });
+    
+    // 下中线：选择"正"时禁用偏移量
+    $('input[name="lower_midline"]').change(function() {
+        toggleOffsetInput('lower_midline', 'lower_midline_mm', ['正']);
+    });
+    
+    // 面部对称性：选择"对称"时禁用偏移量
+    $('input[name="facial_symmetry"]').change(function() {
+        toggleOffsetInput('facial_symmetry', 'facial_symmetry_mm', ['对称']);
+    });
+    
+    // 页面加载时初始化状态
+    toggleOffsetInput('anterior_overjet', 'anterior_overjet_mm', ['正常']);
+    toggleOffsetInput('upper_midline', 'upper_midline_mm', ['正']);
+    toggleOffsetInput('lower_midline', 'lower_midline_mm', ['正']);
+    toggleOffsetInput('facial_symmetry', 'facial_symmetry_mm', ['对称']);
+    
+    $('#recordForm').submit(function(e) {
+        e.preventDefault();
+        
+        var formData = {};
+        
+        // 处理所有表单字段（跳过被禁用的输入框）
+        $(this).find('input[type="text"]:not(:disabled), textarea').each(function() {
+            formData[$(this).attr('name')] = $(this).val();
+        });
+        
+        // 处理单选框
+        $(this).find('input[type="radio"]:checked').each(function() {
+            formData[$(this).attr('name')] = $(this).val();
+        });
+        
+        $.ajax({
+            url: '{{ url_for("main.save_medical_record", patient_id=patient.id) }}',
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify(formData),
+            success: function(response) {
+                if (response.success) {
+                    // 使用更友好的提示方式，不跳转页面
+                    var alertDiv = $('<div class="alert alert-success alert-dismissible fade show position-fixed" style="top: 20px; right: 20px; z-index: 9999; min-width: 300px;"><i class="bi bi-check-circle"></i> 保存成功！<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>');
+                    $('body').append(alertDiv);
+                    setTimeout(function() {
+                        alertDiv.fadeOut(function() {
+                            $(this).remove();
+                        });
+                    }, 3000);
+                } else {
+                    alert(response.message);
+                }
+            },
+            error: function() {
+                alert('保存失败，请重试');
+            }
+        });
+    });
+    
+    // 完成标注按钮
+    $('#completeBtn').click(function() {
+        if (!confirm('确认完成病历标注？完成后将更新状态。')) return;
+        
+        $.ajax({
+            url: '{{ url_for("main.complete_medical_record", patient_id=patient.id) }}',
+            type: 'POST',
+            success: function(response) {
+                if (response.success) {
+                    alert(response.message + '\n您可以继续标注其他内容或返回列表。');
+                    window.location.href = '{{ url_for("main.view_patient", patient_id=patient.id) }}';
+                } else {
+                    alert(response.message);
+                }
+            },
+            error: function(xhr) {
+                alert('操作失败，请重试');
+            }
+        });
+    });
+    
+    // 监听轮播切换事件，更新缩略图高亮
+    var carousel = document.getElementById('medicalImageCarousel');
+    if (carousel) {
+        carousel.addEventListener('slid.bs.carousel', function(event) {
+            var activeIndex = event.to;
+            var thumbnails = carousel.parentElement.querySelectorAll('.img-thumbnail');
+            thumbnails.forEach(function(thumb, idx) {
+                if (idx === activeIndex) {
+                    thumb.classList.add('border-primary', 'border-2');
+                    thumb.style.opacity = '1';
+                } else {
+                    thumb.classList.remove('border-primary', 'border-2');
+                    thumb.style.opacity = '0.5';
+                }
+            });
+        });
+    }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,171 @@
+from app import db
+from flask_login import UserMixin
+from werkzeug.security import generate_password_hash, check_password_hash
+from datetime import datetime
+
+class User(UserMixin, db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(80), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
+    role = db.Column(db.String(20), default='user')  # user, admin
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password)
+    
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+    
+    def is_admin(self):
+        return self.role == 'admin'
+
+class Patient(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    patient_id = db.Column(db.String(100), unique=True, nullable=False)  # 用户输入的病人ID
+    uploader_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    status = db.Column(db.String(20), default='pending')  # pending, in_progress, completed, reviewed
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # 关系
+    uploader = db.relationship('User', backref='patients')
+    medical_record = db.relationship('MedicalRecord', backref='patient', uselist=False, cascade='all, delete-orphan')
+    oral_images = db.relationship('OralImage', backref='patient', lazy=True, cascade='all, delete-orphan')
+
+class MedicalRecordImage(db.Model):
+    """病历图片表 - 支持一个病历有多张图片"""
+    id = db.Column(db.Integer, primary_key=True)
+    medical_record_id = db.Column(db.Integer, db.ForeignKey('medical_record.id', ondelete='CASCADE'), nullable=False)
+    image_path = db.Column(db.String(255), nullable=False)
+    image_order = db.Column(db.Integer, default=0)  # 图片顺序
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    
+    medical_record = db.relationship('MedicalRecord', backref=db.backref('images', lazy=True, cascade='all, delete-orphan'))
+
+class MedicalRecord(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey('patient.id'), nullable=False)
+    annotator_id = db.Column(db.Integer, db.ForeignKey('user.id'))  # 标注者
+    image_path = db.Column(db.String(255), nullable=False)  # 保留作为主图片（第一张）用于兼容
+    is_completed = db.Column(db.Boolean, default=False)  # 是否完成标注
+    # 审核字段
+    review_status = db.Column(db.String(20), default=None)  # None(未完成), pending(待审核), approved(已通过), rejected(已驳回)
+    reviewer_id = db.Column(db.Integer, db.ForeignKey('user.id'))
+    reviewed_at = db.Column(db.DateTime)
+    review_notes = db.Column(db.Text)
+    
+    # 正畸病历字段
+    # 1. 口腔一般情况
+    oral_hygiene = db.Column(db.String(50))  # 口腔卫生：好/中/差
+    periodontal = db.Column(db.Text)  # 牙周
+    dental_caries = db.Column(db.Text)  # 龋齿
+    retained_deciduous_teeth = db.Column(db.Text)  # 滞留乳牙
+    early_lost_teeth = db.Column(db.Text)  # 早失牙
+    
+    # 2. 𬌗类型
+    occlusion_type = db.Column(db.String(50))  # 乳/替/恒
+    
+    # 3. 磨牙关系
+    molar_relationship = db.Column(db.Text)  # 1-8的选项
+    
+    # 4. 前牙覆𬌗
+    anterior_overbite = db.Column(db.String(50))  # 正常/I°/II°/III°
+    gingival_bite = db.Column(db.String(10))  # +/-
+    
+    # 5. 前牙覆盖
+    anterior_overjet = db.Column(db.String(50))  # 正常/I°/II°/III°
+    anterior_overjet_mm = db.Column(db.String(50))  # 测量值(mm)
+    
+    # 6. 前牙开𬌗
+    anterior_open_bite = db.Column(db.String(50))  # I°/II°/III°
+    anterior_open_bite_mm = db.Column(db.String(50))  # 测量值(mm)
+    
+    # 7. 牙列拥挤
+    upper_crowding = db.Column(db.String(50))  # I°/II°/III°
+    upper_crowding_mm = db.Column(db.String(50))  # 测量值(mm)
+    lower_crowding = db.Column(db.String(50))  # I°/II°/III°
+    lower_crowding_mm = db.Column(db.String(50))  # 测量值(mm)
+    
+    # 8. 牙弓特征
+    arch_width = db.Column(db.Text)  # 牙弓宽度
+    occlusal_curve = db.Column(db.Text)  # 纵𬌗曲线
+    
+    # 9. 错𬌗牙齿
+    crossbite = db.Column(db.Text)  # 反𬌗
+    labial_buccal = db.Column(db.Text)  # 唇颊向
+    lingual_palatal = db.Column(db.Text)  # 舌腭向
+    infraposition = db.Column(db.Text)  # 低位
+    supraposition = db.Column(db.Text)  # 高位
+    mandibular_retrusion = db.Column(db.String(10))  # 下颌后退：可/否
+    open_bite = db.Column(db.Text)  # 开𬌗
+    crowding = db.Column(db.Text)  # 拥挤
+    scissors_bite = db.Column(db.Text)  # (正、反)锁𬌗
+    rotation = db.Column(db.Text)  # 扭转
+    inversion = db.Column(db.Text)  # 内翻
+    eversion = db.Column(db.Text)  # 外翻
+    supernumerary_teeth = db.Column(db.Text)  # 多生牙
+    congenital_missing = db.Column(db.Text)  # 先天缺失
+    hypoplasia = db.Column(db.Text)  # 发育不良
+    
+    # 10. 中线
+    upper_midline = db.Column(db.String(50))  # 正/左偏/右偏
+    upper_midline_mm = db.Column(db.String(50))  # 偏移量(mm)
+    lower_midline = db.Column(db.String(50))  # 正/左偏/右偏
+    lower_midline_mm = db.Column(db.String(50))  # 偏移量(mm)
+    
+    # 11. 其他
+    other_notes = db.Column(db.Text)
+    
+    # 12. 颌体
+    maxilla = db.Column(db.String(50))  # 上颌：正常/前突/后缩
+    mandible = db.Column(db.String(50))  # 下颌：正常/前突/后缩
+    
+    # 13. 齿槽座
+    upper_alveolar = db.Column(db.String(50))  # 上：丰满/欠丰满/凹陷
+    lower_alveolar = db.Column(db.String(50))  # 下：丰满/欠丰满/凹陷
+    
+    # 14. 面部
+    facial_symmetry = db.Column(db.String(50))  # 对称/颊左偏/颊右偏
+    facial_symmetry_mm = db.Column(db.String(50))  # 偏移量(mm)
+    middle_third = db.Column(db.String(50))  # 面中1/3：正常/凹陷/过突
+    lower_third = db.Column(db.String(50))  # 面下1/3：正常/过短/过长
+    nasolabial_fold = db.Column(db.String(50))  # 颊唇沟：无/明显
+    lip_incompetence = db.Column(db.String(50))  # 开唇露齿：轻/中/重
+    buccal_fossa = db.Column(db.String(50))  # 颊窝：无/明显
+    joint_examination = db.Column(db.Text)  # 关节检查
+    
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # 关系定义
+    annotator = db.relationship('User', backref='annotated_medical_records', foreign_keys=[annotator_id])
+    reviewer = db.relationship('User', backref='reviewed_medical_records', foreign_keys=[reviewer_id])
+
+class OralImage(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey('patient.id'), nullable=False)
+    annotator_id = db.Column(db.Integer, db.ForeignKey('user.id'))  # 标注者
+    image_path = db.Column(db.String(255), nullable=False)
+    is_completed = db.Column(db.Boolean, default=False)  # 是否完成标注
+    # 审核字段
+    review_status = db.Column(db.String(20), default=None)  # None(未完成), pending(待审核), approved(已通过), rejected(已驳回)
+    reviewer_id = db.Column(db.Integer, db.ForeignKey('user.id'))
+    reviewed_at = db.Column(db.DateTime)
+    review_notes = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    annotations = db.relationship('Annotation', backref='oral_image', lazy=True, cascade='all, delete-orphan')
+    
+    # 关系定义
+    annotator = db.relationship('User', backref='annotated_oral_images', foreign_keys=[annotator_id])
+    reviewer = db.relationship('User', backref='reviewed_oral_images', foreign_keys=[reviewer_id])
+
+class Annotation(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    oral_image_id = db.Column(db.Integer, db.ForeignKey('oral_image.id'), nullable=False)
+    lesion_type = db.Column(db.String(50), nullable=False)  # 病灶类型
+    color = db.Column(db.String(20), nullable=False)  # 标注颜色
+    points = db.Column(db.Text, nullable=False)  # 点序列JSON: [{"x": 0.1, "y": 0.2}, ...]
+    notes = db.Column(db.Text)  # 备注
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)

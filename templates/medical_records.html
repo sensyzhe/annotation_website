@@ -1,0 +1,246 @@
+{% extends "base.html" %}
+
+{% block title %}病历标注 - 口腔医学数据标注系统{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <h2 class="mb-4"><i class="bi bi-file-medical"></i> 病历标注管理</h2>
+    
+    <div class="card mb-4">
+        <div class="card-body">
+            <h5 class="card-title">上传病历图片</h5>
+            <p class="text-muted small">上传后，图片将进入待标注列表，任何人都可以进行标注</p>
+            <form id="uploadForm" enctype="multipart/form-data">
+                <div class="row">
+                    <div class="col-md-8">
+                        <input type="file" class="form-control" id="fileInput" accept="image/*" required>
+                    </div>
+                    <div class="col-md-4">
+                        <button type="submit" class="btn btn-primary w-100">
+                            <i class="bi bi-upload"></i> 上传
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    <!-- Nav tabs -->
+    <ul class="nav nav-tabs mb-3" id="recordTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="pending-tab" data-bs-toggle="tab" data-bs-target="#pending" type="button">
+                待标注 <span class="badge bg-warning">{{ pending_records|length }}</span>
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="my-annotations-tab" data-bs-toggle="tab" data-bs-target="#my-annotations" type="button">
+                我的标注 <span class="badge bg-info">{{ my_annotations|length }}</span>
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="my-uploads-tab" data-bs-toggle="tab" data-bs-target="#my-uploads" type="button">
+                我的上传 <span class="badge bg-secondary">{{ my_uploads|length }}</span>
+            </button>
+        </li>
+    </ul>
+
+    <!-- Tab panes -->
+    <div class="tab-content">
+        <!-- 待标注列表 -->
+        <div class="tab-pane fade show active" id="pending" role="tabpanel">
+            <div class="row" id="pendingList">
+                {% if pending_records %}
+                    {% for record in pending_records %}
+                    <div class="col-md-4 col-lg-3 mb-4">
+                        <div class="card h-100 shadow-sm">
+                            <img src="{{ url_for('static', filename=record.image_path) }}" class="card-img-top" alt="病历图片" style="height: 200px; object-fit: cover;">
+                            <div class="card-body">
+                                <h6 class="card-title">
+                                    <span class="badge bg-warning">待标注</span>
+                                    病历 #{{ record.id }}
+                                </h6>
+                                <p class="card-text small text-muted">
+                                    上传时间: {{ record.created_at.strftime('%Y-%m-%d %H:%M') }}<br>
+                                    上传者: {{ record.uploader.username }}
+                                </p>
+                                <div class="d-grid">
+                                    <a href="{{ url_for('main.view_medical_record', record_id=record.id) }}" class="btn btn-sm btn-success">
+                                        <i class="bi bi-pencil-square"></i> 开始标注
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <div class="col-12">
+                        <div class="alert alert-info">
+                            <i class="bi bi-info-circle"></i> 暂无待标注的病历
+                        </div>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- 我的标注 -->
+        <div class="tab-pane fade" id="my-annotations" role="tabpanel">
+            <div class="row">
+                {% if my_annotations %}
+                    {% for record in my_annotations %}
+                    <div class="col-md-4 col-lg-3 mb-4">
+                        <div class="card h-100 shadow-sm">
+                            <img src="{{ url_for('static', filename=record.image_path) }}" class="card-img-top" alt="病历图片" style="height: 200px; object-fit: cover;">
+                            <div class="card-body">
+                                <h6 class="card-title">
+                                    {% if record.status == 'completed' %}
+                                        <span class="badge bg-success">已完成</span>
+                                    {% elif record.status == 'in_progress' %}
+                                        <span class="badge bg-info">进行中</span>
+                                    {% endif %}
+                                    {% if record.patient_name %}
+                                        {{ record.patient_name }}
+                                    {% else %}
+                                        病历 #{{ record.id }}
+                                    {% endif %}
+                                </h6>
+                                <p class="card-text small text-muted">
+                                    开始时间: {{ record.updated_at.strftime('%Y-%m-%d %H:%M') }}
+                                </p>
+                                <div class="d-grid">
+                                    <a href="{{ url_for('main.view_medical_record', record_id=record.id) }}" class="btn btn-sm btn-primary">
+                                        <i class="bi bi-pencil"></i> 继续标注
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <div class="col-12">
+                        <div class="alert alert-info">
+                            <i class="bi bi-info-circle"></i> 您还没有标注任何病历
+                        </div>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- 我的上传 -->
+        <div class="tab-pane fade" id="my-uploads" role="tabpanel">
+            <div class="row">
+                {% if my_uploads %}
+                    {% for record in my_uploads %}
+                    <div class="col-md-4 col-lg-3 mb-4" id="record-{{ record.id }}">
+                        <div class="card h-100 shadow-sm">
+                            <img src="{{ url_for('static', filename=record.image_path) }}" class="card-img-top" alt="病历图片" style="height: 200px; object-fit: cover;">
+                            <div class="card-body">
+                                <h6 class="card-title">
+                                    {% if record.status == 'pending' %}
+                                        <span class="badge bg-warning">待标注</span>
+                                    {% elif record.status == 'in_progress' %}
+                                        <span class="badge bg-info">标注中</span>
+                                    {% elif record.status == 'completed' %}
+                                        <span class="badge bg-success">已完成</span>
+                                    {% endif %}
+                                    {% if record.patient_name %}
+                                        {{ record.patient_name }}
+                                    {% else %}
+                                        病历 #{{ record.id }}
+                                    {% endif %}
+                                </h6>
+                                <p class="card-text small text-muted">
+                                    上传时间: {{ record.created_at.strftime('%Y-%m-%d %H:%M') }}<br>
+                                    {% if record.annotator %}
+                                        标注者: {{ record.annotator.username }}
+                                    {% endif %}
+                                </p>
+                                <div class="d-grid gap-2">
+                                    <a href="{{ url_for('main.view_medical_record', record_id=record.id) }}" class="btn btn-sm btn-primary">
+                                        <i class="bi bi-eye"></i> 查看
+                                    </a>
+                                    <button class="btn btn-sm btn-danger delete-btn" data-record-id="{{ record.id }}">
+                                        <i class="bi bi-trash"></i> 删除
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <div class="col-12">
+                        <div class="alert alert-info">
+                            <i class="bi bi-info-circle"></i> 您还没有上传任何病历
+                        </div>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+$(document).ready(function() {
+    // 上传表单提交
+    $('#uploadForm').submit(function(e) {
+        e.preventDefault();
+        
+        var formData = new FormData();
+        var fileInput = $('#fileInput')[0];
+        
+        if (fileInput.files.length === 0) {
+            alert('请选择文件');
+            return;
+        }
+        
+        formData.append('file', fileInput.files[0]);
+        
+        $.ajax({
+            url: '{{ url_for("main.upload_medical_record") }}',
+            type: 'POST',
+            data: formData,
+            processData: false,
+            contentType: false,
+            success: function(response) {
+                if (response.success) {
+                    alert(response.message);
+                    location.reload();
+                } else {
+                    alert(response.message);
+                }
+            },
+            error: function() {
+                alert('上传失败，请重试');
+            }
+        });
+    });
+    
+    // 删除按钮
+    $('.delete-btn').click(function() {
+        if (!confirm('确定要删除这条病历记录吗？')) {
+            return;
+        }
+        
+        var recordId = $(this).data('record-id');
+        
+        $.ajax({
+            url: '/medical_record/' + recordId + '/delete',
+            type: 'POST',
+            success: function(response) {
+                if (response.success) {
+                    $('#record-' + recordId).fadeOut(function() {
+                        $(this).remove();
+                    });
+                } else {
+                    alert(response.message);
+                }
+            },
+            error: function() {
+                alert('删除失败，请重试');
+            }
+        });
+    });
+});
+</script>
+{% endblock %}

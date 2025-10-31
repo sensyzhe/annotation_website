@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block title %}注册 - 口腔医学数据标注系统{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center align-items-center" style="min-height: 100vh;">
+    <div class="col-md-5 col-lg-4">
+        <div class="card shadow">
+            <div class="card-body p-5">
+                <h2 class="text-center mb-4">
+                    <i class="bi bi-heart-pulse text-primary"></i> 口腔医学标注系统
+                </h2>
+                <h4 class="text-center mb-4">注册</h4>
+                <form method="POST">
+                    <div class="mb-3">
+                        <label for="username" class="form-label">用户名</label>
+                        <input type="text" class="form-control" id="username" name="username" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="password" class="form-label">密码</label>
+                        <input type="password" class="form-control" id="password" name="password" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="confirm_password" class="form-label">确认密码</label>
+                        <input type="password" class="form-control" id="confirm_password" name="confirm_password" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="role" class="form-label">角色</label>
+                        <select id="role" name="role" class="form-select" required>
+                            <option value="uploader">上传者</option>
+                            <option value="annotator">标注人</option>
+                            <option value="reviewer">审核人</option>
+                        </select>
+                        <small class="text-muted">后续可由管理员在后台调整角色</small>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100 mb-3">注册</button>
+                    <div class="text-center">
+                        <span>已有账号？</span>
+                        <a href="{{ url_for('main.login') }}">立即登录</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+

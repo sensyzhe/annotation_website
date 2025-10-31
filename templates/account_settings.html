@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+{% block title %}账号设置 - 口腔医学数据标注系统{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="row justify-content-center">
+        <div class="col-md-8">
+            <h2 class="mb-4"><i class="bi bi-gear"></i> 账号设置</h2>
+            
+            <!-- 账号信息 -->
+            <div class="card mb-4">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0"><i class="bi bi-person-circle"></i> 账号信息</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row mb-3">
+                        <div class="col-md-4"><strong>用户名：</strong></div>
+                        <div class="col-md-8">{{ current_user.username }}</div>
+                    </div>
+                    <div class="row mb-3">
+                        <div class="col-md-4"><strong>角色：</strong></div>
+                        <div class="col-md-8">
+                            {% if current_user.is_admin() %}
+                            <span class="badge bg-warning text-dark">管理员</span>
+                            {% elif current_user.role == 'uploader' %}
+                            <span class="badge bg-info">上传者</span>
+                            {% elif current_user.role == 'annotator' %}
+                            <span class="badge bg-success">标注人</span>
+                            {% elif current_user.role == 'reviewer' %}
+                            <span class="badge bg-primary">审核人</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="row mb-3">
+                        <div class="col-md-4"><strong>注册时间：</strong></div>
+                        <div class="col-md-8">{{ current_user.created_at|beijing_time if current_user.created_at else '未知' }}</div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 数据统计 -->
+            <div class="card mb-4">
+                <div class="card-header bg-info text-white">
+                    <h5 class="mb-0"><i class="bi bi-graph-up"></i> 我的数据统计</h5>
+                </div>
+                <div class="card-body">
+                    {% if current_user.role in ['uploader', 'admin'] %}
+                    <div class="row mb-2">
+                        <div class="col-md-6">上传的病人数量：</div>
+                        <div class="col-md-6"><strong>{{ current_user.patients|length }} 个</strong></div>
+                    </div>
+                    {% endif %}
+                    {% if current_user.role in ['annotator', 'admin'] %}
+                    <div class="row mb-2">
+                        <div class="col-md-6">标注的病历数量：</div>
+                        <div class="col-md-6"><strong>{{ current_user.annotated_medical_records|length }} 个</strong></div>
+                    </div>
+                    <div class="row mb-2">
+                        <div class="col-md-6">标注的口腔图片数量：</div>
+                        <div class="col-md-6"><strong>{{ current_user.annotated_oral_images|length }} 个</strong></div>
+                    </div>
+                    {% endif %}
+                    {% if current_user.role in ['reviewer', 'admin'] %}
+                    <div class="row mb-2">
+                        <div class="col-md-6">审核的病历数量：</div>
+                        <div class="col-md-6"><strong>{{ current_user.reviewed_medical_records|length }} 个</strong></div>
+                    </div>
+                    <div class="row mb-2">
+                        <div class="col-md-6">审核的口腔图片数量：</div>
+                        <div class="col-md-6"><strong>{{ current_user.reviewed_oral_images|length }} 个</strong></div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+            
+            <!-- 修改密码 -->
+            <div class="card mb-4">
+                <div class="card-header bg-success text-white">
+                    <h5 class="mb-0"><i class="bi bi-key"></i> 修改密码</h5>
+                </div>
+                <div class="card-body">
+                    <form id="changePasswordForm">
+                        <div class="mb-3">
+                            <label for="currentPassword" class="form-label">当前密码</label>
+                            <input type="password" class="form-control" id="currentPassword" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="newPassword" class="form-label">新密码</label>
+                            <input type="password" class="form-control" id="newPassword" required minlength="6">
+                            <div class="form-text">密码长度至少6个字符</div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="confirmPassword" class="form-label">确认新密码</label>
+                            <input type="password" class="form-control" id="confirmPassword" required>
+                        </div>
+                        <button type="submit" class="btn btn-success">
+                            <i class="bi bi-check-circle"></i> 修改密码
+                        </button>
+                    </form>
+                </div>
+            </div>
+            
+            <!-- 危险操作区 -->
+            <div class="card border-danger mb-4">
+                <div class="card-header bg-danger text-white">
+                    <h5 class="mb-0"><i class="bi bi-exclamation-triangle"></i> 危险操作</h5>
+                </div>
+                <div class="card-body">
+                    <h6 class="text-danger">注销账号</h6>
+                    <p class="text-muted">
+                        注销账号后，您将无法再登录此账号。<br>
+                        <strong>注意：</strong>您上传的病人数据、标注记录和审核记录将被保留在系统中。
+                    </p>
+                    {% if current_user.is_admin() %}
+                    <div class="alert alert-warning">
+                        <i class="bi bi-shield-lock"></i> 管理员账号不能自行注销，请联系其他管理员处理。
+                    </div>
+                    {% else %}
+                    <button type="button" class="btn btn-danger" onclick="deleteAccount()">
+                        <i class="bi bi-trash"></i> 注销账号
+                    </button>
+                    {% endif %}
+                </div>
+            </div>
+            
+            <div class="mb-3">
+                <a href="{{ url_for('main.index') }}" class="btn btn-secondary">
+                    <i class="bi bi-arrow-left"></i> 返回
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// 修改密码
+document.getElementById('changePasswordForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    
+    const currentPassword = document.getElementById('currentPassword').value;
+    const newPassword = document.getElementById('newPassword').value;
+    const confirmPassword = document.getElementById('confirmPassword').value;
+    
+    if (newPassword !== confirmPassword) {
+        alert('两次输入的新密码不一致！');
+        return;
+    }
+    
+    if (newPassword.length < 6) {
+        alert('新密码长度至少6个字符！');
+        return;
+    }
+    
+    fetch('{{ url_for("main.change_password") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            current_password: currentPassword,
+            new_password: newPassword
+        })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            alert('密码修改成功！');
+            document.getElementById('changePasswordForm').reset();
+        } else {
+            alert('修改失败：' + data.message);
+        }
+    })
+    .catch(error => {
+        alert('修改失败，请重试');
+    });
+});
+
+// 注销账号
+function deleteAccount() {
+    const username = '{{ current_user.username }}';
+    
+    if (!confirm('确认要注销账号 "' + username + '" 吗？\n\n警告：\n- 此操作不可恢复\n- 注销后将无法再登录\n- 您的数据记录将被保留\n\n请再次确认！')) {
+        return;
+    }
+    
+    if (!confirm('最后确认：真的要注销账号吗？')) {
+        return;
+    }
+    
+    fetch('{{ url_for("main.delete_account") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            alert('账号已注销，即将退出登录');
+            window.location.href = '{{ url_for("main.logout") }}';
+        } else {
+            alert('注销失败：' + data.message);
+        }
+    })
+    .catch(error => {
+        alert('注销失败，请重试');
+    });
+}
+</script>
+{% endblock %}
+
+
+

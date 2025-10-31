@@ -1,0 +1,70 @@
+/* 全局样式 */
+body {
+    font-family: 'Microsoft YaHei', 'SimHei', Arial, sans-serif;
+    background-color: #f8f9fa;
+}
+
+/* 卡片悬停效果 */
+.hover-card {
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.hover-card:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 10px 20px rgba(0,0,0,0.2) !important;
+}
+
+/* 导航栏 */
+.navbar-brand {
+    font-weight: bold;
+    font-size: 1.3rem;
+}
+
+/* 登录注册页面 */
+.card {
+    border-radius: 10px;
+}
+
+/* 图片缩略图 */
+.card-img-top {
+    border-radius: 10px 10px 0 0;
+}
+
+/* 粘性定位 */
+.sticky-top {
+    z-index: 100;
+}
+
+/* 标注列表项 */
+.annotation-item {
+    transition: background-color 0.2s ease;
+}
+
+.annotation-item:hover {
+    background-color: #f0f0f0 !important;
+}
+
+/* 颜色按钮 */
+.color-btn {
+    border: 2px solid #ccc;
+    transition: border-color 0.2s ease;
+}
+
+.color-btn.active {
+    border: 3px solid #000;
+    font-weight: bold;
+}
+
+/* 响应式调整 */
+@media (max-width: 768px) {
+    #imageContainer {
+        width: 100%;
+    }
+}
+
+/* 加载动画 */
+.spinner-border {
+    width: 3rem;
+    height: 3rem;
+}
+

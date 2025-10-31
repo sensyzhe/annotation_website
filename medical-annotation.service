@@ -1,0 +1,16 @@
+[Unit]
+Description=Medical Annotation Gunicorn Service
+After=network.target
+
+[Service]
+User=shenshizhe25
+Group=www-data
+WorkingDirectory=/home/shenshizhe25/medical_recognition/website
+Environment="PATH=/home/shenshizhe25/medical_recognition/website/venv/bin:/usr/bin"
+ExecStart=/usr/local/bin/gunicorn -c gunicorn_config.py wsgi:app
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+

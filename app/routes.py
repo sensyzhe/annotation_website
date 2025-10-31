@@ -1,0 +1,1048 @@
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_file
+from flask_login import login_user, logout_user, login_required, current_user
+from werkzeug.utils import secure_filename
+from app import db, login_manager
+from app.models import User, Patient, MedicalRecord, MedicalRecordImage, OralImage, Annotation
+import os
+import json
+import csv
+import zipfile
+from io import BytesIO, StringIO
+from datetime import datetime, timedelta
+
+main = Blueprint('main', __name__)
+
+def to_beijing_time(utc_time):
+    """将UTC时间转换为北京时间（UTC+8）"""
+    if utc_time is None:
+        return None
+    return utc_time + timedelta(hours=8)
+
+@login_manager.user_loader
+def load_user(user_id):
+    return User.query.get(int(user_id))
+
+def allowed_file(filename):
+    return '.' in filename and filename.rsplit('.', 1)[1].lower() in {'png', 'jpg', 'jpeg', 'gif', 'bmp'}
+
+@main.route('/')
+def index():
+    if current_user.is_authenticated:
+        # 审核人直接跳转到审核工作台
+        if current_user.role == 'reviewer':
+            return redirect(url_for('main.review_dashboard'))
+        return render_template('index.html')
+    return redirect(url_for('main.login'))
+
+@main.route('/register', methods=['GET', 'POST'])
+def register():
+    if current_user.is_authenticated:
+        return redirect(url_for('main.index'))
+    
+    if request.method == 'POST':
+        username = request.form.get('username')
+        password = request.form.get('password')
+        confirm_password = request.form.get('confirm_password')
+        role = request.form.get('role', 'user')
+        
+        if not all([username, password, confirm_password]):
+            flash('所有字段都必须填写', 'danger')
+            return render_template('register.html')
+        
+        if password != confirm_password:
+            flash('两次密码输入不一致', 'danger')
+            return render_template('register.html')
+        
+        if User.query.filter_by(username=username).first():
+            flash('用户名已存在', 'danger')
+            return render_template('register.html')
+        
+        # 角色校验
+        allowed_roles = {'uploader', 'annotator', 'reviewer', 'admin', 'user'}
+        if role not in allowed_roles:
+            role = 'user'
+        user = User(username=username, role=role)
+        user.set_password(password)
+        db.session.add(user)
+        db.session.commit()
+        
+        flash('注册成功！请登录', 'success')
+        return redirect(url_for('main.login'))
+    
+    return render_template('register.html')
+
+@main.route('/login', methods=['GET', 'POST'])
+def login():
+    if current_user.is_authenticated:
+        # 根据用户角色跳转到不同页面
+        if current_user.role == 'reviewer':
+            return redirect(url_for('main.review_dashboard'))
+        else:
+            return redirect(url_for('main.index'))
+    
+    if request.method == 'POST':
+        username = request.form.get('username')
+        password = request.form.get('password')
+        
+        user = User.query.filter_by(username=username).first()
+        
+        if user and user.check_password(password):
+            login_user(user)
+            flash('登录成功！', 'success')
+            next_page = request.args.get('next')
+            if next_page:
+                return redirect(next_page)
+            # 根据用户角色跳转到不同页面
+            elif user.role == 'reviewer':
+                return redirect(url_for('main.review_dashboard'))
+            else:
+                return redirect(url_for('main.index'))
+        else:
+            flash('用户名或密码错误', 'danger')
+    
+    return render_template('login.html')
+
+@main.route('/logout')
+@login_required
+def logout():
+    try:
+        logout_user()
+        # 清理session，确保完全退出
+        from flask import session
+        session.clear()
+        flash('已退出登录', 'info')
+        return redirect(url_for('main.login'))
+    except Exception as e:
+        print(f"[登出] 登出失败: {e}")
+        import traceback
+        print(f"[登出] 错误堆栈:\n{traceback.format_exc()}")
+        # 即使出错也尝试重定向到登录页
+        from flask import session
+        session.clear()
+        return redirect(url_for('main.login'))
+
+@main.route('/account/settings')
+@login_required
+def account_settings():
+    return render_template('account_settings.html')
+
+@main.route('/account/change_password', methods=['POST'])
+@login_required
+def change_password():
+    data = request.get_json()
+    current_password = data.get('current_password')
+    new_password = data.get('new_password')
+    
+    if not current_password or not new_password:
+        return jsonify({'success': False, 'message': '请填写所有字段'}), 400
+    
+    # 验证当前密码
+    if not current_user.check_password(current_password):
+        return jsonify({'success': False, 'message': '当前密码错误'}), 400
+    
+    # 设置新密码
+    current_user.set_password(new_password)
+    db.session.commit()
+    
+    return jsonify({'success': True, 'message': '密码修改成功'})
+
+@main.route('/account/delete', methods=['POST'])
+@login_required
+def delete_account():
+    # 不允许管理员自行注销
+    if current_user.is_admin():
+        return jsonify({'success': False, 'message': '管理员账号不能自行注销'}), 403
+    
+    user_id = current_user.id
+    
+    try:
+        # 退出登录
+        logout_user()
+        
+        # 删除用户
+        user = User.query.get(user_id)
+        if user:
+            db.session.delete(user)
+            db.session.commit()
+        
+        return jsonify({'success': True, 'message': '账号已注销'})
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': f'注销失败: {str(e)}'}), 500
+
+# 病历标注相关路由
+
+# 病人管理路由
+
+# 病人管理路由
+@main.route('/patients')
+@login_required
+def patients():
+    # 我上传的病人
+    my_patients = Patient.query.filter_by(uploader_id=current_user.id).order_by(Patient.created_at.desc()).all()
+    
+    # 待标注的病历（annotator_id为None）
+    pending_medical_records = MedicalRecord.query.filter(
+        MedicalRecord.annotator_id.is_(None)
+    ).order_by(MedicalRecord.created_at.desc()).all()
+    
+    # 待标注的口腔图片（annotator_id为None）
+    pending_oral_images = OralImage.query.filter(
+        OralImage.annotator_id.is_(None)
+    ).order_by(OralImage.created_at.desc()).all()
+    
+    # 我标注的病历
+    my_medical_records = MedicalRecord.query.filter_by(
+        annotator_id=current_user.id
+    ).order_by(MedicalRecord.updated_at.desc()).all()
+    
+    # 我标注的口腔图片
+    my_oral_images = OralImage.query.filter_by(
+        annotator_id=current_user.id
+    ).order_by(OralImage.updated_at.desc()).all()
+    
+    my_annotated_count = len(my_medical_records) + len(my_oral_images)
+    
+    # 未通过审核的病历（我标注的且被驳回的）
+    rejected_medical_records = MedicalRecord.query.filter_by(
+        annotator_id=current_user.id,
+        review_status='rejected'
+    ).order_by(MedicalRecord.reviewed_at.desc()).all()
+    
+    # 未通过审核的口腔图片（我标注的且被驳回的）
+    rejected_oral_images = OralImage.query.filter_by(
+        annotator_id=current_user.id,
+        review_status='rejected'
+    ).order_by(OralImage.reviewed_at.desc()).all()
+    
+    rejected_count = len(rejected_medical_records) + len(rejected_oral_images)
+    
+    # 已审核的病历（我标注的且已通过审核）
+    approved_medical_records = MedicalRecord.query.filter_by(
+        annotator_id=current_user.id,
+        review_status='approved'
+    ).order_by(MedicalRecord.reviewed_at.desc()).all()
+    
+    # 已审核的口腔图片（我标注的且已通过审核）
+    approved_oral_images = OralImage.query.filter_by(
+        annotator_id=current_user.id,
+        review_status='approved'
+    ).order_by(OralImage.reviewed_at.desc()).all()
+    
+    return render_template('patients.html', 
+                         my_patients=my_patients,
+                         pending_medical_records=pending_medical_records,
+                         pending_oral_images=pending_oral_images,
+                         my_medical_records=my_medical_records,
+                         my_oral_images=my_oral_images,
+                         my_annotated_count=my_annotated_count,
+                         rejected_medical_records=rejected_medical_records,
+                         rejected_oral_images=rejected_oral_images,
+                         rejected_count=rejected_count,
+                         approved_medical_records=approved_medical_records,
+                         approved_oral_images=approved_oral_images)
+
+@main.route('/patient/create', methods=['POST'])
+@login_required
+def create_patient():
+    print(f"[上传] ========== 收到上传请求 ==========")
+    print(f"[上传] 请求方法: {request.method}")
+    print(f"[上传] Content-Type: {request.content_type}")
+    print(f"[上传] request.form keys: {list(request.form.keys())}")
+    print(f"[上传] request.files keys: {list(request.files.keys())}")
+    
+    if not require_uploader():
+        return jsonify({'success': False, 'message': '仅上传者或管理员可上传'}), 403
+    
+    try:
+        # 获取病人ID
+        patient_id = request.form.get('patient_id', '').strip()
+        if not patient_id:
+            print(f"[上传] 错误：病人ID为空")
+            return jsonify({'success': False, 'message': '请输入病人ID'}), 400
+        
+        # 检查病人ID是否已存在
+        existing_patient = Patient.query.filter_by(patient_id=patient_id).first()
+        if existing_patient:
+            print(f"[上传] 错误：病人ID '{patient_id}' 已存在")
+            return jsonify({'success': False, 'message': f'病人ID "{patient_id}" 已存在，请使用其他ID'}), 400
+        
+        # 检查文件
+        print(f"[上传] 检查上传的文件...")
+        print(f"[上传] request.files keys: {list(request.files.keys())}")
+        
+        if 'medical_images' not in request.files:
+            print(f"[上传] 错误：缺少medical_images字段")
+            return jsonify({'success': False, 'message': '请选择病历图片'}), 400
+        
+        if 'oral_images' not in request.files:
+            print(f"[上传] 错误：缺少oral_images字段")
+            return jsonify({'success': False, 'message': '请选择口腔图片'}), 400
+        
+        medical_files = request.files.getlist('medical_images')
+        oral_files = request.files.getlist('oral_images')
+        
+        print(f"[上传] 获取到文件列表 - 病历: {len(medical_files)}个, 口腔: {len(oral_files)}个")
+        
+        # 过滤掉空文件
+        medical_files = [f for f in medical_files if f.filename]
+        oral_files = [f for f in oral_files if f.filename]
+        
+        print(f"[上传] 过滤后 - 病历: {len(medical_files)}个, 口腔: {len(oral_files)}个")
+        
+        if len(medical_files) == 0:
+            print(f"[上传] 错误：病历图片为空")
+            return jsonify({'success': False, 'message': '请至少上传一张病历图片'}), 400
+        
+        if len(oral_files) == 0:
+            print(f"[上传] 错误：口腔图片为空")
+            return jsonify({'success': False, 'message': '请至少上传一张口腔图片'}), 400
+        
+        # 检查文件格式
+        invalid_medical = [f.filename for f in medical_files if not allowed_file(f.filename)]
+        if invalid_medical:
+            print(f"[上传] 错误：病历图片格式不支持: {invalid_medical}")
+            return jsonify({'success': False, 'message': f'病历图片格式不支持: {", ".join(invalid_medical)}'}), 400
+        
+        invalid_oral = [f.filename for f in oral_files if not allowed_file(f.filename)]
+        if invalid_oral:
+            print(f"[上传] 错误：口腔图片格式不支持: {invalid_oral}")
+            return jsonify({'success': False, 'message': f'口腔图片格式不支持: {", ".join(invalid_oral)}'}), 400
+        
+        print(f"[上传] 验证通过，开始处理，病人ID: {patient_id}, 病历图片: {len(medical_files)}张, 口腔图片: {len(oral_files)}张")
+        
+        # 创建病人记录
+        patient = Patient(
+            patient_id=patient_id,
+            uploader_id=current_user.id,
+            status='pending'
+        )
+        db.session.add(patient)
+        db.session.flush()  # 获取patient.id
+        print(f"[上传] 病人记录已创建: {patient.id}")
+        
+        # 保存病历图片（支持多张）
+        import time
+        from app.models import MedicalRecordImage
+        
+        medical_paths = []
+        
+        print(f"[上传] 开始保存病历图片...")
+        for idx, medical_file in enumerate(medical_files):
+            medical_filename = secure_filename(medical_file.filename)
+            medical_filename = f"{int(time.time())}_{idx}_{medical_filename}"
+            medical_path = os.path.join('uploads', 'medical_records', medical_filename)
+            abs_medical_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'static', medical_path)
+            medical_file.save(abs_medical_path)
+            medical_paths.append(medical_path)
+            print(f"[上传] 病历图片{idx+1}已保存: {medical_path}")
+        
+        # 创建病历记录（第一张图片作为主图片用于兼容）
+        medical_record = MedicalRecord(
+            patient_id=patient.id,
+            image_path=medical_paths[0] if medical_paths else ''
+        )
+        
+        db.session.add(medical_record)
+        db.session.flush()  # 获取medical_record.id
+        
+        # 创建病历图片记录
+        for idx, medical_path in enumerate(medical_paths):
+            medical_record_image = MedicalRecordImage(
+                medical_record_id=medical_record.id,
+                image_path=medical_path,
+                image_order=idx
+            )
+            db.session.add(medical_record_image)
+        
+        # 保存口腔图片
+        print(f"[上传] 开始保存口腔图片...")
+        for oral_file in oral_files:
+            oral_filename = secure_filename(oral_file.filename)
+            oral_filename = f"{int(time.time())}_{oral_filename}"
+            oral_path = os.path.join('uploads', 'oral_images', oral_filename)
+            abs_oral_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'static', oral_path)
+            oral_file.save(abs_oral_path)
+            time.sleep(0.01)  # 避免文件名冲突
+            
+            oral_image = OralImage(
+                patient_id=patient.id,
+                image_path=oral_path
+            )
+            db.session.add(oral_image)
+        
+        print(f"[上传] 提交数据库事务...")
+        try:
+            db.session.commit()
+            print(f"[上传] 数据库提交成功！病人ID: {patient.id}")
+        except Exception as commit_error:
+            db.session.rollback()
+            print(f"[上传] 数据库提交失败: {commit_error}")
+            raise commit_error
+        
+        print(f"[上传] 完成！病人ID: {patient.id}")
+        
+        response_data = {
+            'success': True,
+            'message': f'成功添加病人 #{patient.id}',
+            'patient_id': patient.id
+        }
+        print(f"[上传] 准备返回响应: {response_data}")
+        return jsonify(response_data)
+        
+    except Exception as e:
+        import traceback
+        error_trace = traceback.format_exc()
+        print(f"[上传] ========== 捕获异常 ==========")
+        print(f"[上传] 错误类型: {type(e).__name__}")
+        print(f"[上传] 错误消息: {str(e)}")
+        print(f"[上传] 错误堆栈:\n{error_trace}")
+        
+        try:
+            db.session.rollback()
+        except:
+            pass
+        
+        error_message = f'上传失败：{str(e)}'
+        print(f"[上传] 返回错误响应: {error_message}")
+        return jsonify({'success': False, 'message': error_message}), 500
+
+@main.route('/patient/<int:patient_id>')
+@login_required
+def view_patient(patient_id):
+    patient = Patient.query.get_or_404(patient_id)
+    return render_template('patient_detail.html', patient=patient)
+
+@main.route('/patient/<int:patient_id>/medical_record')
+@login_required
+def annotate_medical_record(patient_id):
+    if not require_annotator():
+        flash('仅标注人或管理员可标注', 'danger')
+        return redirect(url_for('main.view_patient', patient_id=patient_id))
+    patient = Patient.query.get_or_404(patient_id)
+    if not patient.medical_record:
+        flash('该病人没有病历图片', 'danger')
+        return redirect(url_for('main.view_patient', patient_id=patient_id))
+    
+    medical_record = patient.medical_record
+    
+    return render_template('medical_record.html', patient=patient, record=medical_record)
+
+@main.route('/patient/<int:patient_id>/medical_record/save', methods=['POST'])
+@login_required
+def save_medical_record(patient_id):
+    if not require_annotator():
+        return jsonify({'success': False, 'message': '仅标注人或管理员可保存病历标注'}), 403
+    patient = Patient.query.get_or_404(patient_id)
+    medical_record = patient.medical_record
+    
+    if not medical_record:
+        return jsonify({'success': False, 'message': '病历不存在'}), 404
+    
+    if medical_record.annotator_id and medical_record.annotator_id != current_user.id:
+        return jsonify({'success': False, 'message': '只有标注者可以保存'}), 403
+    
+    # 首次保存时分配标注者
+    if not medical_record.annotator_id:
+        medical_record.annotator_id = current_user.id
+        patient.status = 'in_progress'
+    
+    data = request.json
+    
+    # 1. 口腔一般情况
+    medical_record.oral_hygiene = data.get('oral_hygiene')
+    medical_record.periodontal = data.get('periodontal')
+    medical_record.dental_caries = data.get('dental_caries')
+    medical_record.retained_deciduous_teeth = data.get('retained_deciduous_teeth')
+    medical_record.early_lost_teeth = data.get('early_lost_teeth')
+    
+    # 2. 𬌗类型
+    medical_record.occlusion_type = data.get('occlusion_type')
+    
+    # 3. 磨牙关系
+    medical_record.molar_relationship = data.get('molar_relationship')
+    
+    # 4. 前牙覆𬌗
+    medical_record.anterior_overbite = data.get('anterior_overbite')
+    medical_record.gingival_bite = data.get('gingival_bite')
+    
+    # 5. 前牙覆盖
+    medical_record.anterior_overjet = data.get('anterior_overjet')
+    medical_record.anterior_overjet_mm = data.get('anterior_overjet_mm')
+    
+    # 6. 前牙开𬌗
+    medical_record.anterior_open_bite = data.get('anterior_open_bite')
+    medical_record.anterior_open_bite_mm = data.get('anterior_open_bite_mm')
+    
+    # 7. 牙列拥挤
+    medical_record.upper_crowding = data.get('upper_crowding')
+    medical_record.upper_crowding_mm = data.get('upper_crowding_mm')
+    medical_record.lower_crowding = data.get('lower_crowding')
+    medical_record.lower_crowding_mm = data.get('lower_crowding_mm')
+    
+    # 8. 牙弓特征
+    medical_record.arch_width = data.get('arch_width')
+    medical_record.occlusal_curve = data.get('occlusal_curve')
+    
+    # 9. 错𬌗牙齿
+    medical_record.crossbite = data.get('crossbite')
+    medical_record.labial_buccal = data.get('labial_buccal')
+    medical_record.lingual_palatal = data.get('lingual_palatal')
+    medical_record.infraposition = data.get('infraposition')
+    medical_record.supraposition = data.get('supraposition')
+    medical_record.mandibular_retrusion = data.get('mandibular_retrusion')
+    medical_record.open_bite = data.get('open_bite')
+    medical_record.crowding = data.get('crowding')
+    medical_record.scissors_bite = data.get('scissors_bite')
+    medical_record.rotation = data.get('rotation')
+    medical_record.inversion = data.get('inversion')
+    medical_record.eversion = data.get('eversion')
+    medical_record.supernumerary_teeth = data.get('supernumerary_teeth')
+    medical_record.congenital_missing = data.get('congenital_missing')
+    medical_record.hypoplasia = data.get('hypoplasia')
+    
+    # 10. 中线
+    medical_record.upper_midline = data.get('upper_midline')
+    medical_record.upper_midline_mm = data.get('upper_midline_mm')
+    medical_record.lower_midline = data.get('lower_midline')
+    medical_record.lower_midline_mm = data.get('lower_midline_mm')
+    
+    # 11. 其他
+    medical_record.other_notes = data.get('other_notes')
+    
+    # 12. 颌体
+    medical_record.maxilla = data.get('maxilla')
+    medical_record.mandible = data.get('mandible')
+    
+    # 13. 齿槽座
+    medical_record.upper_alveolar = data.get('upper_alveolar')
+    medical_record.lower_alveolar = data.get('lower_alveolar')
+    
+    # 14. 面部
+    medical_record.facial_symmetry = data.get('facial_symmetry')
+    medical_record.facial_symmetry_mm = data.get('facial_symmetry_mm')
+    medical_record.middle_third = data.get('middle_third')
+    medical_record.lower_third = data.get('lower_third')
+    medical_record.nasolabial_fold = data.get('nasolabial_fold')
+    medical_record.lip_incompetence = data.get('lip_incompetence')
+    medical_record.buccal_fossa = data.get('buccal_fossa')
+    medical_record.joint_examination = data.get('joint_examination')
+    
+    db.session.commit()
+    
+    return jsonify({'success': True, 'message': '保存成功'})
+
+@main.route('/patient/<int:patient_id>/oral_image/<int:image_id>')
+@login_required
+def annotate_oral_image(patient_id, image_id):
+    if not require_annotator():
+        flash('仅标注人或管理员可标注', 'danger')
+        return redirect(url_for('main.view_patient', patient_id=patient_id))
+    patient = Patient.query.get_or_404(patient_id)
+    oral_image = OralImage.query.get_or_404(image_id)
+    
+    if oral_image.patient_id != patient_id:
+        flash('图片不属于该病人', 'danger')
+        return redirect(url_for('main.view_patient', patient_id=patient_id))
+    
+    return render_template('oral_image.html', patient=patient, oral_image=oral_image)
+
+@main.route('/patient/<int:patient_id>/oral_image/<int:image_id>/annotations', methods=['GET'])
+@login_required
+def get_annotations(patient_id, image_id):
+    oral_image = OralImage.query.get_or_404(image_id)
+    annotations = Annotation.query.filter_by(oral_image_id=image_id).all()
+    return jsonify({
+        'success': True,
+        'annotations': [{
+            'id': ann.id,
+            'lesion_type': ann.lesion_type,
+            'color': ann.color,
+            'points': json.loads(ann.points),  # 将JSON字符串解析为数组
+            'notes': ann.notes
+        } for ann in annotations]
+    })
+
+@main.route('/patient/<int:patient_id>/oral_image/<int:image_id>/annotations', methods=['POST'])
+@login_required
+def save_annotations(patient_id, image_id):
+    if not require_annotator():
+        return jsonify({'success': False, 'message': '仅标注人或管理员可保存图片标注'}), 403
+    oral_image = OralImage.query.get_or_404(image_id)
+    patient = oral_image.patient
+    
+    if oral_image.annotator_id and oral_image.annotator_id != current_user.id:
+        return jsonify({'success': False, 'message': '只有标注者可以保存'}), 403
+    
+    # 首次保存时分配标注者
+    if not oral_image.annotator_id:
+        oral_image.annotator_id = current_user.id
+        patient.status = 'in_progress'
+    
+    data = request.json
+    annotations_data = data.get('annotations', [])
+    
+    # 删除旧的标注
+    Annotation.query.filter_by(oral_image_id=image_id).delete()
+    
+    # 保存新的标注（曲线/多边形格式）
+    for ann_data in annotations_data:
+        annotation = Annotation(
+            oral_image_id=image_id,
+            lesion_type=ann_data['lesion_type'],
+            color=ann_data['color'],
+            points=json.dumps(ann_data['points']),  # 将points数组转换为JSON字符串
+            notes=ann_data.get('notes', '')
+        )
+        db.session.add(annotation)
+    
+    db.session.commit()
+    
+    return jsonify({'success': True, 'message': '保存成功'})
+
+@main.route('/patient/<int:patient_id>/delete', methods=['POST'])
+@login_required
+def delete_patient(patient_id):
+    patient = Patient.query.get(patient_id)
+    if not patient:
+        return jsonify({'success': False, 'message': '病人不存在'}), 404
+    
+    # 只有上传者或管理员可以删除
+    if patient.uploader_id != current_user.id and not current_user.is_admin():
+        return jsonify({'success': False, 'message': '只有上传者或管理员可以删除'}), 403
+    
+    try:
+        # 删除文件（在删除数据库记录之前）
+        if patient.medical_record:
+            # 删除所有病历图片文件（包括MedicalRecordImage）
+            from app.models import MedicalRecordImage
+            
+            # 先删除MedicalRecordImage表中的记录对应的文件
+            medical_images = MedicalRecordImage.query.filter_by(medical_record_id=patient.medical_record.id).all()
+            for img in medical_images:
+                img_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'static', img.image_path)
+                if os.path.exists(img_path):
+                    try:
+                        os.remove(img_path)
+                    except Exception as e:
+                        print(f"[删除] 删除病历图片文件失败: {img_path}, {e}")
+            
+            # 删除主图片文件
+            abs_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'static', patient.medical_record.image_path)
+            if os.path.exists(abs_path):
+                try:
+                    os.remove(abs_path)
+                except Exception as e:
+                    print(f"[删除] 删除主病历图片失败: {abs_path}, {e}")
+        
+        # 删除口腔图片文件
+        for oral_image in patient.oral_images:
+            abs_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'static', oral_image.image_path)
+            if os.path.exists(abs_path):
+                try:
+                    os.remove(abs_path)
+                except Exception as e:
+                    print(f"[删除] 删除口腔图片失败: {abs_path}, {e}")
+        
+        # 删除数据库记录（级联删除会处理关联记录）
+        db.session.delete(patient)
+        db.session.commit()
+        return jsonify({'success': True, 'message': '删除成功'})
+    except Exception as e:
+        db.session.rollback()
+        import traceback
+        error_trace = traceback.format_exc()
+        print(f"[删除] 删除失败: {str(e)}")
+        print(f"[删除] 错误堆栈:\n{error_trace}")
+        return jsonify({'success': False, 'message': f'删除失败: {str(e)}'}), 500
+
+# ========== 审核相关 ==========
+
+def require_reviewer():
+    if not current_user.is_authenticated:
+        return False
+    return current_user.role in ('reviewer', 'admin')
+
+def require_uploader():
+    if not current_user.is_authenticated:
+        return False
+    return current_user.role in ('uploader', 'admin')
+
+def require_annotator():
+    if not current_user.is_authenticated:
+        return False
+    return current_user.role in ('annotator', 'admin')
+
+@main.route('/review')
+@login_required
+def review_dashboard():
+    if not require_reviewer():
+        flash('只有审核人或管理员可以访问审核页面', 'danger')
+        return redirect(url_for('main.index'))
+    # 待审核的病历与图片（完成标注，且未审核或待审核状态；不包括已驳回的）
+    from sqlalchemy import or_
+    pending_records = (MedicalRecord.query
+                       .filter(MedicalRecord.is_completed.is_(True))
+                       .filter(or_(MedicalRecord.review_status.is_(None), MedicalRecord.review_status == 'pending'))
+                       .all())
+    pending_images = (OralImage.query
+                      .filter(OralImage.is_completed.is_(True))
+                      .filter(or_(OralImage.review_status.is_(None), OralImage.review_status == 'pending'))
+                      .all())
+    # 已审核
+    reviewed_records = (MedicalRecord.query
+                        .filter(MedicalRecord.review_status == 'approved')
+                        .order_by(MedicalRecord.reviewed_at.desc())
+                        .limit(200)
+                        .all())
+    reviewed_images = (OralImage.query
+                       .filter(OralImage.review_status == 'approved')
+                       .order_by(OralImage.reviewed_at.desc())
+                       .limit(200)
+                       .all())
+    return render_template('review.html',
+                           pending_records=pending_records,
+                           pending_images=pending_images,
+                           reviewed_records=reviewed_records,
+                           reviewed_images=reviewed_images)
+
+@main.route('/medical_record/<int:patient_id>/review', methods=['POST'])
+@login_required
+def review_medical_record(patient_id):
+    if not require_reviewer():
+        return jsonify({'success': False, 'message': '无审核权限'}), 403
+    record = MedicalRecord.query.filter_by(patient_id=patient_id).first_or_404()
+    action = (request.json or {}).get('action')
+    notes = (request.json or {}).get('notes', '')
+    if action not in ('approve', 'reject'):
+        return jsonify({'success': False, 'message': '非法操作'}), 400
+    record.review_status = 'approved' if action == 'approve' else 'rejected'
+    record.reviewer_id = current_user.id
+    record.reviewed_at = datetime.utcnow()
+    record.review_notes = notes
+    db.session.commit()
+    # 如果病历与所有图片均通过，标记病人为已审核
+    check_and_update_patient_review(record.patient)
+    return jsonify({'success': True, 'message': '审核已提交'})
+
+@main.route('/oral_image/<int:image_id>/review', methods=['POST'])
+@login_required
+def review_oral_image(image_id):
+    if not require_reviewer():
+        return jsonify({'success': False, 'message': '无审核权限'}), 403
+    image = OralImage.query.get_or_404(image_id)
+    action = (request.json or {}).get('action')
+    notes = (request.json or {}).get('notes', '')
+    if action not in ('approve', 'reject'):
+        return jsonify({'success': False, 'message': '非法操作'}), 400
+    image.review_status = 'approved' if action == 'approve' else 'rejected'
+    image.reviewer_id = current_user.id
+    image.reviewed_at = datetime.utcnow()
+    image.review_notes = notes
+    db.session.commit()
+    # 如果病历与所有图片均通过，标记病人为已审核
+    check_and_update_patient_review(image.patient)
+    return jsonify({'success': True, 'message': '审核已提交'})
+
+def check_and_update_patient_review(patient):
+    """当病历与全部口腔图片均审核通过时，将病人状态设置为 reviewed。"""
+    # 病历必须存在且审核通过
+    if not patient.medical_record or patient.medical_record.review_status != 'approved':
+        return False
+    # 至少有一张图片，且全部审核通过
+    if len(patient.oral_images) == 0:
+        return False
+    if any(img.review_status != 'approved' for img in patient.oral_images):
+        return False
+    patient.status = 'reviewed'
+    db.session.commit()
+    return True
+
+
+# 管理员功能
+@main.route('/admin')
+@login_required
+def admin_dashboard():
+    if not current_user.is_admin():
+        flash('需要管理员权限', 'danger')
+        return redirect(url_for('main.index'))
+    
+    stats = {
+        'total_users': User.query.count(),
+        'total_patients': Patient.query.count(),
+        'pending_patients': Patient.query.filter_by(status='pending').count(),
+        'in_progress_patients': Patient.query.filter_by(status='in_progress').count(),
+        'completed_patients': Patient.query.filter_by(status='completed').count(),
+        'total_medical_records': MedicalRecord.query.count(),
+        'total_oral_images': OralImage.query.count(),
+        'total_annotations': Annotation.query.count(),
+    }
+    
+    # 显示所有病人，按时间倒序
+    all_patients = Patient.query.order_by(Patient.created_at.desc()).all()
+    
+    # 显示所有用户
+    all_users = User.query.order_by(User.created_at.desc()).all()
+    
+    return render_template('admin_dashboard.html', stats=stats, all_patients=all_patients, all_users=all_users)
+
+@main.route('/admin/user/<int:user_id>/role', methods=['POST'])
+@login_required
+def update_user_role(user_id):
+    if not current_user.is_admin():
+        return jsonify({'success': False, 'message': '需要管理员权限'}), 403
+    
+    user = User.query.get_or_404(user_id)
+    
+    # 不允许修改自己的角色
+    if user.id == current_user.id:
+        return jsonify({'success': False, 'message': '不能修改自己的角色'}), 403
+    
+    data = request.get_json()
+    new_role = data.get('role')
+    
+    if new_role not in ['uploader', 'annotator', 'reviewer', 'admin']:
+        return jsonify({'success': False, 'message': '无效的角色'}), 400
+    
+    user.role = new_role
+    db.session.commit()
+    
+    return jsonify({'success': True, 'message': '角色更新成功'})
+
+@main.route('/admin/user/<int:user_id>/delete', methods=['POST'])
+@login_required
+def delete_user(user_id):
+    if not current_user.is_admin():
+        return jsonify({'success': False, 'message': '需要管理员权限'}), 403
+    
+    user = User.query.get_or_404(user_id)
+    
+    # 不允许删除自己
+    if user.id == current_user.id:
+        return jsonify({'success': False, 'message': '不能删除自己的账号'}), 403
+    
+    try:
+        db.session.delete(user)
+        db.session.commit()
+        return jsonify({'success': True, 'message': '用户删除成功'})
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': f'删除失败: {str(e)}'}), 500
+
+@main.route('/admin/export')
+@login_required
+def export_data():
+    if not current_user.is_admin():
+        flash('需要管理员权限', 'danger')
+        return redirect(url_for('main.index'))
+    
+    from flask import send_file
+    import zipfile
+    from io import BytesIO
+    import csv
+    from datetime import datetime
+    
+    # 只导出已完成的病人数据
+    patients = Patient.query.filter_by(status='completed').all()
+    
+    if len(patients) == 0:
+        flash('没有已完成的标注数据可导出', 'warning')
+        return redirect(url_for('main.admin_dashboard'))
+    
+    # 创建ZIP文件
+    memory_file = BytesIO()
+    with zipfile.ZipFile(memory_file, 'w', zipfile.ZIP_DEFLATED) as zf:
+        # 创建CSV文件
+        csv_content = generate_csv_report(patients)
+        zf.writestr('annotation_report.csv', csv_content.encode('utf-8'))
+        
+        # 创建JSON文件
+        json_content = generate_json_report(patients)
+        zf.writestr('annotation_data.json', json_content.encode('utf-8'))
+        
+        # 复制图片文件
+        for patient in patients:
+            patient_folder = f"patient_{patient.id}/"
+            
+            # 病历图片
+            if patient.medical_record:
+                img_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'static', patient.medical_record.image_path)
+                if os.path.exists(img_path):
+                    zf.write(img_path, patient_folder + 'medical_record.jpg')
+            
+            # 口腔图片
+            for idx, oral_image in enumerate(patient.oral_images):
+                img_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'static', oral_image.image_path)
+                if os.path.exists(img_path):
+                    zf.write(img_path, patient_folder + f'oral_image_{idx+1}.jpg')
+                
+                # 标注信息（曲线/多边形格式）
+                if oral_image.annotations:
+                    annotations_json = json.dumps([{
+                        'lesion_type': ann.lesion_type,
+                        'color': ann.color,
+                        'points': json.loads(ann.points),  # 点序列数组
+                        'notes': ann.notes
+                    } for ann in oral_image.annotations], ensure_ascii=False, indent=2)
+                    zf.writestr(patient_folder + f'oral_image_{idx+1}_annotations.json', annotations_json)
+    
+    memory_file.seek(0)
+    
+    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    return send_file(
+        memory_file,
+        as_attachment=True,
+        download_name=f'medical_annotations_{timestamp}.zip',
+        mimetype='application/zip'
+    )
+
+def generate_csv_report(patients):
+    """生成CSV报告"""
+    output = StringIO()
+    output.write('\ufeff')  # UTF-8 BOM
+    
+    writer = csv.writer(output)
+    writer.writerow(['病人ID', '口腔图片数量', '标注数量', '上传者', '标注者', '创建时间'])
+    
+    for patient in patients:
+        medical = patient.medical_record
+        oral_count = len(patient.oral_images)
+        annotation_count = sum(len(img.annotations) for img in patient.oral_images)
+        annotator = medical.annotator.username if medical and medical.annotator else ''
+        
+        writer.writerow([
+            patient.id,
+            oral_count,
+            annotation_count,
+            patient.uploader.username,
+            annotator,
+            patient.created_at.strftime('%Y-%m-%d %H:%M:%S')
+        ])
+    
+    return output.getvalue()
+
+def generate_json_report(patients):
+    """生成JSON报告"""
+    data = []
+    for patient in patients:
+        patient_data = {
+            'patient_id': patient.id,
+            'uploader': patient.uploader.username,
+            'created_at': patient.created_at.isoformat(),
+            'medical_record': None,
+            'oral_images': []
+        }
+        
+        if patient.medical_record:
+            medical = patient.medical_record
+            patient_data['medical_record'] = {
+                'open_lip_exposed_teeth': medical.open_lip_exposed_teeth,
+                'chin_position': medical.chin_position,
+                'three_stops_state': medical.three_stops_state,
+                'five_eyes_state': medical.five_eyes_state,
+                'lateral_profile': medical.lateral_profile,
+                'nasolabial_angle': medical.nasolabial_angle,
+                'upper_lip_protrusion': medical.upper_lip_protrusion,
+                'lower_lip_protrusion': medical.lower_lip_protrusion,
+                'chin_lip_groove': medical.chin_lip_groove,
+                'lateral_chin_position': medical.lateral_chin_position,
+                'mouth_corner_symmetry': medical.mouth_corner_symmetry,
+                'mandibular_angle_symmetry': medical.mandibular_angle_symmetry,
+                'zygomatic_arch_symmetry': medical.zygomatic_arch_symmetry,
+                'gummy_smile': medical.gummy_smile,
+                'annotator': medical.annotator.username if medical.annotator else None
+            }
+        
+        for oral_image in patient.oral_images:
+            oral_data = {
+                'image_id': oral_image.id,
+                'annotator': oral_image.annotator.username if oral_image.annotator else None,
+                'annotations': [{
+                    'lesion_type': ann.lesion_type,
+                    'color': ann.color,
+                    'points': json.loads(ann.points),  # 点序列数组
+                    'notes': ann.notes
+                } for ann in oral_image.annotations]
+            }
+            patient_data['oral_images'].append(oral_data)
+        
+        data.append(patient_data)
+    
+    return json.dumps(data, ensure_ascii=False, indent=2)
+
+@main.route('/patient/<int:patient_id>/medical_record/complete', methods=['POST'])
+@login_required
+def complete_medical_record(patient_id):
+    patient = Patient.query.get_or_404(patient_id)
+    medical_record = patient.medical_record
+    
+    if not medical_record or medical_record.annotator_id != current_user.id:
+        return jsonify({'success': False, 'message': '无权操作'}), 403
+    
+    # 标记病历标注完成并重置审核状态
+    medical_record.is_completed = True
+    medical_record.review_status = 'pending'
+    medical_record.reviewer_id = None
+    medical_record.reviewed_at = None
+    medical_record.review_notes = None
+    db.session.commit()
+    flash('病历标注已完成', 'success')
+    
+    # 检查是否所有标注都完成
+    check_and_update_patient_status(patient)
+    
+    return jsonify({'success': True, 'message': '病历标注已完成'})
+
+@main.route('/patient/<int:patient_id>/oral_image/<int:image_id>/complete', methods=['POST'])
+@login_required
+def complete_oral_image(patient_id, image_id):
+    oral_image = OralImage.query.get_or_404(image_id)
+    patient = oral_image.patient
+    
+    if oral_image.annotator_id != current_user.id:
+        return jsonify({'success': False, 'message': '无权操作'}), 403
+    
+    # 标记口腔图片标注完成并重置审核状态
+    oral_image.is_completed = True
+    oral_image.review_status = 'pending'
+    oral_image.reviewer_id = None
+    oral_image.reviewed_at = None
+    oral_image.review_notes = None
+    db.session.commit()
+    flash('口腔图片标注已完成', 'success')
+    
+    # 检查是否所有标注都完成
+    check_and_update_patient_status(patient)
+    
+    return jsonify({'success': True, 'message': '图片标注已完成'})
+
+def check_and_update_patient_status(patient):
+    """检查并更新病人状态"""
+    # 检查病历是否完成标注
+    medical_completed = False
+    if patient.medical_record and patient.medical_record.is_completed:
+        medical_completed = True
+    
+    # 检查所有口腔图片是否都完成标注
+    oral_completed = True
+    if len(patient.oral_images) == 0:
+        oral_completed = False
+    else:
+        for oral_image in patient.oral_images:
+            if not oral_image.is_completed:
+                oral_completed = False
+                break
+    
+    # 如果病历和所有口腔图片都完成，标记为已完成
+    if medical_completed and oral_completed:
+        patient.status = 'completed'
+        db.session.commit()
+        return True
+    # 检查是否有任何标注者（已开始标注但未全部完成）
+    elif (patient.medical_record and patient.medical_record.annotator_id) or \
+         any(img.annotator_id for img in patient.oral_images):
+        patient.status = 'in_progress'
+        db.session.commit()
+        return False
+    
+    return False
