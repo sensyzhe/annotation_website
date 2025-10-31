@@ -782,7 +782,7 @@
                                 <a href="{{ url_for('main.view_patient', patient_id=patient.id) }}" class="btn btn-secondary">
                                     <i class="bi bi-arrow-left"></i> 病人详情
                                 </a>
-                                <a href="{{ url_for('main.patients') }}" class="btn btn-outline-secondary">
+                                <a href="{% if current_user.role == 'reviewer' %}{{ url_for('main.review_dashboard') }}{% else %}{{ url_for('main.patients') }}{% endif %}" class="btn btn-outline-secondary">
                                     <i class="bi bi-list"></i> 列表
                                 </a>
                             </div>

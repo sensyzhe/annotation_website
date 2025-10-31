@@ -292,8 +292,8 @@
     
     <div class="d-flex justify-content-between">
         <div>
-            <a href="{{ url_for('main.patients') }}" class="btn btn-secondary">
-                <i class="bi bi-arrow-left"></i> 返回列表
+            <a href="{% if current_user.role == 'reviewer' %}{{ url_for('main.review_dashboard') }}{% else %}{{ url_for('main.patients') }}{% endif %}" class="btn btn-secondary">
+                <i class="bi bi-arrow-left"></i> 返回{% if current_user.role == 'reviewer' %}审核工作台{% else %}列表{% endif %}
             </a>
             {% if patient.uploader_id == current_user.id or current_user.is_admin() %}
             <button type="button" class="btn btn-danger" onclick="deletePatient({{ patient.id }})">
@@ -604,7 +604,11 @@ function deletePatient(patientId) {
         success: function(response) {
             if (response.success) {
                 alert('删除成功');
+                {% if current_user.role == 'reviewer' %}
+                window.location.href = '{{ url_for("main.review_dashboard") }}';
+                {% else %}
                 window.location.href = '{{ url_for("main.patients") }}';
+                {% endif %}
             } else {
                 alert('删除失败: ' + response.message);
             }

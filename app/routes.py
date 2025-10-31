@@ -999,13 +999,21 @@ def export_data():
         
         # 复制图片文件
         for patient in patients:
-            patient_folder = f"patient_{patient.id}/"
+            patient_folder = f"patient_{patient.patient_id}/"
             
-            # 病历图片
+            # 病历图片（支持多张）
             if patient.medical_record:
-                img_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'static', patient.medical_record.image_path)
-                if os.path.exists(img_path):
-                    zf.write(img_path, patient_folder + 'medical_record.jpg')
+                # 使用images关系获取所有病历图片
+                if patient.medical_record.images:
+                    for idx, record_image in enumerate(sorted(patient.medical_record.images, key=lambda x: x.image_order)):
+                        img_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'static', record_image.image_path)
+                        if os.path.exists(img_path):
+                            zf.write(img_path, patient_folder + f'medical_record_{idx+1}.jpg')
+                # 兼容旧数据：如果有image_path但没有images
+                elif patient.medical_record.image_path:
+                    img_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'static', patient.medical_record.image_path)
+                    if os.path.exists(img_path):
+                        zf.write(img_path, patient_folder + 'medical_record.jpg')
             
             # 口腔图片
             for idx, oral_image in enumerate(patient.oral_images):
@@ -1021,7 +1029,7 @@ def export_data():
                         'points': json.loads(ann.points),  # 点序列数组
                         'notes': ann.notes
                     } for ann in oral_image.annotations], ensure_ascii=False, indent=2)
-                    zf.writestr(patient_folder + f'oral_image_{idx+1}_annotations.json', annotations_json)
+                    zf.writestr(patient_folder + f'oral_image_{idx+1}_annotations.json', annotations_json.encode('utf-8'))
     
     memory_file.seek(0)
     
@@ -1039,20 +1047,22 @@ def generate_csv_report(patients):
     output.write('\ufeff')  # UTF-8 BOM
     
     writer = csv.writer(output)
-    writer.writerow(['病人ID', '口腔图片数量', '标注数量', '上传者', '标注者', '创建时间'])
+    writer.writerow(['病人ID', '口腔图片数量', '标注数量', '上传者', '病历标注者', '病历审核状态', '创建时间'])
     
     for patient in patients:
         medical = patient.medical_record
         oral_count = len(patient.oral_images)
         annotation_count = sum(len(img.annotations) for img in patient.oral_images)
         annotator = medical.annotator.username if medical and medical.annotator else ''
+        review_status = medical.review_status if medical else None
         
         writer.writerow([
-            patient.id,
+            patient.patient_id,  # 使用用户填入的ID
             oral_count,
             annotation_count,
             patient.uploader.username,
             annotator,
+            review_status or '未完成',
             patient.created_at.strftime('%Y-%m-%d %H:%M:%S')
         ])
     
@@ -1063,7 +1073,7 @@ def generate_json_report(patients):
     data = []
     for patient in patients:
         patient_data = {
-            'patient_id': patient.id,
+            'patient_id': patient.patient_id,  # 使用用户填入的ID
             'uploader': patient.uploader.username,
             'created_at': patient.created_at.isoformat(),
             'medical_record': None,
@@ -1072,28 +1082,95 @@ def generate_json_report(patients):
         
         if patient.medical_record:
             medical = patient.medical_record
+            # 只导出实际存在的字段
             patient_data['medical_record'] = {
-                'open_lip_exposed_teeth': medical.open_lip_exposed_teeth,
-                'chin_position': medical.chin_position,
-                'three_stops_state': medical.three_stops_state,
-                'five_eyes_state': medical.five_eyes_state,
-                'lateral_profile': medical.lateral_profile,
-                'nasolabial_angle': medical.nasolabial_angle,
-                'upper_lip_protrusion': medical.upper_lip_protrusion,
-                'lower_lip_protrusion': medical.lower_lip_protrusion,
-                'chin_lip_groove': medical.chin_lip_groove,
-                'lateral_chin_position': medical.lateral_chin_position,
-                'mouth_corner_symmetry': medical.mouth_corner_symmetry,
-                'mandibular_angle_symmetry': medical.mandibular_angle_symmetry,
-                'zygomatic_arch_symmetry': medical.zygomatic_arch_symmetry,
-                'gummy_smile': medical.gummy_smile,
-                'annotator': medical.annotator.username if medical.annotator else None
+                # 口腔一般情况
+                'oral_hygiene': medical.oral_hygiene,
+                'periodontal': medical.periodontal,
+                'dental_caries': medical.dental_caries,
+                'retained_deciduous_teeth': medical.retained_deciduous_teeth,
+                'early_lost_teeth': medical.early_lost_teeth,
+                # 𬌗类型
+                'occlusion_type': medical.occlusion_type,
+                # 磨牙关系
+                'molar_relationship': medical.molar_relationship,
+                # 前牙覆𬌗
+                'anterior_overbite': medical.anterior_overbite,
+                'gingival_bite': medical.gingival_bite,
+                # 前牙覆盖
+                'anterior_overjet': medical.anterior_overjet,
+                'anterior_overjet_mm': medical.anterior_overjet_mm,
+                # 前牙开𬌗
+                'anterior_open_bite': medical.anterior_open_bite,
+                'anterior_open_bite_mm': medical.anterior_open_bite_mm,
+                # 牙列拥挤
+                'upper_crowding': medical.upper_crowding,
+                'upper_crowding_mm': medical.upper_crowding_mm,
+                'lower_crowding': medical.lower_crowding,
+                'lower_crowding_mm': medical.lower_crowding_mm,
+                # 牙弓特征
+                'arch_width': medical.arch_width,
+                'occlusal_curve': medical.occlusal_curve,
+                # 错𬌗牙齿
+                'crossbite': medical.crossbite,
+                'labial_buccal': medical.labial_buccal,
+                'lingual_palatal': medical.lingual_palatal,
+                'infraposition': medical.infraposition,
+                'supraposition': medical.supraposition,
+                'mandibular_retrusion': medical.mandibular_retrusion,
+                'open_bite': medical.open_bite,
+                'crowding': medical.crowding,
+                'scissors_bite': medical.scissors_bite,
+                'rotation': medical.rotation,
+                'inversion': medical.inversion,
+                'eversion': medical.eversion,
+                'supernumerary_teeth': medical.supernumerary_teeth,
+                'congenital_missing': medical.congenital_missing,
+                'hypoplasia': medical.hypoplasia,
+                # 中线
+                'upper_midline': medical.upper_midline,
+                'upper_midline_mm': medical.upper_midline_mm,
+                'lower_midline': medical.lower_midline,
+                'lower_midline_mm': medical.lower_midline_mm,
+                # 其他
+                'other_notes': medical.other_notes,
+                # 颌体
+                'maxilla': medical.maxilla,
+                'mandible': medical.mandible,
+                # 齿槽座
+                'upper_alveolar': medical.upper_alveolar,
+                'lower_alveolar': medical.lower_alveolar,
+                # 面部
+                'facial_symmetry': medical.facial_symmetry,
+                'facial_symmetry_mm': medical.facial_symmetry_mm,
+                'middle_third': medical.middle_third,
+                'lower_third': medical.lower_third,
+                'nasolabial_fold': medical.nasolabial_fold,
+                'lip_incompetence': medical.lip_incompetence,
+                'buccal_fossa': medical.buccal_fossa,
+                # 关节检查
+                'joint_examination': medical.joint_examination,
+                # OCR结果
+                'ocr_results': medical.ocr_results,
+                # 审核信息
+                'is_completed': medical.is_completed,
+                'review_status': medical.review_status,
+                'review_notes': medical.review_notes,
+                'reviewed_at': medical.reviewed_at.isoformat() if medical.reviewed_at else None,
+                'annotator': medical.annotator.username if medical.annotator else None,
+                'reviewer': medical.reviewer.username if medical.reviewer else None
             }
         
         for oral_image in patient.oral_images:
             oral_data = {
                 'image_id': oral_image.id,
+                'image_path': oral_image.image_path,
                 'annotator': oral_image.annotator.username if oral_image.annotator else None,
+                'is_completed': oral_image.is_completed,
+                'review_status': oral_image.review_status,
+                'review_notes': oral_image.review_notes,
+                'reviewed_at': oral_image.reviewed_at.isoformat() if oral_image.reviewed_at else None,
+                'reviewer': oral_image.reviewer.username if oral_image.reviewer else None,
                 'annotations': [{
                     'lesion_type': ann.lesion_type,
                     'color': ann.color,
