@@ -75,15 +75,15 @@ def init_ocr():
 # 取消注释下面这行可以在模块导入时就加载模型（适合单进程环境）
 # _ = init_ocr()
 
-def preprocess_image_to_memory(image_path, max_width=1000, max_height=1000, quality=80):
+def preprocess_image_to_memory(image_path, max_width=3000, max_height=4000, quality=85):
     """
-    预处理图片到内存（BytesIO），避免临时文件I/O开销（极速版）
+    预处理图片到内存（BytesIO），避免临时文件I/O开销（完整识别版）
     
     Args:
         image_path: 原图片路径
-        max_width: 最大宽度（默认1000px，适合A4病历照片，平衡速度和准确率）
-        max_height: 最大高度（默认1000px）
-        quality: JPEG压缩质量（80，平衡速度和画质）
+        max_width: 最大宽度（默认3000px，确保完整识别A4病历照片）
+        max_height: 最大高度（默认4000px，支持竖长病历照片）
+        quality: JPEG压缩质量（85，平衡速度和画质）
     
     Returns:
         tuple: (BytesIO对象, 是否压缩过, 原始尺寸, 压缩后尺寸)
@@ -97,11 +97,16 @@ def preprocess_image_to_memory(image_path, max_width=1000, max_height=1000, qual
             if img.mode != 'RGB':
                 img = img.convert('RGB')
             
-            # 如果图片大于目标尺寸，使用thumbnail压缩（更高效）
+            # 如果图片大于目标尺寸，使用resize保持宽高比压缩（确保不丢失内容）
             was_compressed = False
             if width > max_width or height > max_height:
-                img.thumbnail((max_width, max_height), Image.Resampling.LANCZOS)
+                # 计算缩放比例，保持宽高比
+                ratio = min(max_width / width, max_height / height)
+                new_width = int(width * ratio)
+                new_height = int(height * ratio)
+                img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
                 was_compressed = True
+                print(f"[OCR] 图片缩放: {original_size} -> ({new_width}, {new_height})，缩放比例: {ratio:.2f}")
             
             new_size = img.size
             
@@ -114,6 +119,8 @@ def preprocess_image_to_memory(image_path, max_width=1000, max_height=1000, qual
                 original_kb = os.path.getsize(image_path) / 1024
                 compressed_kb = len(buf.getvalue()) / 1024
                 print(f"[OCR] 图片已压缩到内存: {original_size} -> {new_size}，文件大小: {original_kb:.1f}KB -> {compressed_kb:.1f}KB")
+            else:
+                print(f"[OCR] 图片无需压缩，原始尺寸: {original_size}")
             
             return buf, was_compressed, original_size, new_size
     except Exception as e:
@@ -146,9 +153,9 @@ def extract_text_from_image(image_path):
         preprocess_start = time.time()
         img_buf, was_compressed, orig_size, comp_size = preprocess_image_to_memory(
             image_path, 
-            max_width=1000, 
-            max_height=1000,
-            quality=80  # 平衡速度和画质
+            max_width=3000,  # 增加到3000px，确保完整识别
+            max_height=4000,  # 增加到4000px，支持竖长病历照片
+            quality=85  # 提高质量，确保文字清晰
         )
         preprocess_time = time.time() - preprocess_start
         
@@ -181,10 +188,12 @@ def extract_text_from_image(image_path):
                     result = ocr.readtext(
                         input_source,
                         detail=1,
-                        width_ths=0.7,
-                        height_ths=0.7,
-                        paragraph=False,
-                        adjust_contrast=0.5
+                        width_ths=0.7,  # 文本行合并宽度阈值
+                        height_ths=0.7,  # 文本行合并高度阈值
+                        paragraph=False,  # 不自动分段
+                        adjust_contrast=0.5,  # 对比度调整
+                        allowlist=None,  # 允许所有字符
+                        blocklist=None  # 不屏蔽任何字符
                     )
                 except (TypeError, AttributeError) as mem_error:
                     # 如果EasyOCR不支持字节数据，创建临时文件

@@ -42,6 +42,18 @@ def create_app():
         beijing_time = utc_time + timedelta(hours=8)
         return beijing_time.strftime(format)
     
+    # 添加Jinja2过滤器：解析JSON字符串
+    @app.template_filter('from_json')
+    def from_json_filter(json_str):
+        """将JSON字符串解析为Python对象"""
+        import json
+        if json_str is None or json_str == '':
+            return {}
+        try:
+            return json.loads(json_str)
+        except:
+            return {}
+    
     from app.routes import main
     app.register_blueprint(main, url_prefix='/annotation')
     

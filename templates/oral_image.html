@@ -90,12 +90,13 @@
             <div class="card">
                 <div class="card-header bg-success text-white">
                     <h5 class="mb-0">
-                        <i class="bi bi-image"></i> 图片标注区域 - 曲线模式
+                        <i class="bi bi-image"></i> 图片标注区域
                     </h5>
                 </div>
                 <div class="card-body" style="overflow: auto;">
                     <div class="alert alert-info py-2 mb-3">
                         <strong><i class="bi bi-info-circle"></i> 操作说明：</strong><br>
+                        <i class="bi bi-shapes"></i> <strong>多边形标注</strong>：左键点击画布添加顶点，右键完成多边形<br>
                         <i class="bi bi-pencil"></i> <strong>自由绘制</strong>：按住鼠标左键拖动绘制曲线，松开完成
                     </div>
                     <div id="imageContainer">
@@ -177,6 +178,20 @@
                     </div>
                     
                     <div class="mb-3">
+                        <label class="form-label">绘制模式</label>
+                        <div class="btn-group w-100" role="group">
+                            <input type="radio" class="btn-check" name="drawMode" id="polygonMode" value="polygon" checked>
+                            <label class="btn btn-outline-primary" for="polygonMode">
+                                <i class="bi bi-shapes"></i> 多边形
+                            </label>
+                            <input type="radio" class="btn-check" name="drawMode" id="freehandMode" value="freehand">
+                            <label class="btn btn-outline-primary" for="freehandMode">
+                                <i class="bi bi-pencil"></i> 自由绘制
+                            </label>
+                        </div>
+                    </div>
+                    
+                    <div class="mb-3">
                         <label class="form-label">备注</label>
                         <textarea class="form-control" id="annotationNotes" rows="2" placeholder="可选，为当前选择的标注添加备注"></textarea>
                     </div>
@@ -204,6 +219,13 @@ $(document).ready(function() {
     
     var annotations = [];
     var currentColor = '#FF0000';
+    
+    // 绘制模式
+    var drawMode = 'polygon'; // 'polygon' 或 'freehand'
+    
+    // 多边形绘制相关
+    var isDrawingPolygon = false;
+    var polygonPoints = [];
     
     // 自由绘制相关
     var isDrawingFreehand = false;
@@ -273,10 +295,31 @@ $(document).ready(function() {
     // 初始化颜色预览
     updateColorPreview();
     
+    // 绘制模式切换
+    $('input[name="drawMode"]').change(function() {
+        drawMode = $(this).val();
+        resetDrawing();
+        updateCanvasCursor();
+    });
+    
+    // 更新画布光标
+    function updateCanvasCursor() {
+        if (drawMode === 'polygon') {
+            canvas.style.cursor = 'crosshair';
+        } else {
+            canvas.style.cursor = 'crosshair';
+        }
+    }
+    
+    // 初始化光标
+    updateCanvasCursor();
+    
     // 重置绘制状态
     function resetDrawing() {
         currentPath = [];
+        polygonPoints = [];
         isDrawingFreehand = false;
+        isDrawingPolygon = false;
         redrawCanvas();
     }
     
@@ -289,16 +332,92 @@ $(document).ready(function() {
         };
     }
     
-    // 鼠标按下 - 自由绘制模式
+    // 鼠标按下事件
     canvas.addEventListener('mousedown', function(e) {
+        if (drawMode === 'polygon') {
+            handlePolygonMouseDown(e);
+        } else if (drawMode === 'freehand') {
+            handleFreehandMouseDown(e);
+        }
+    });
+    
+    // 鼠标移动事件
+    canvas.addEventListener('mousemove', function(e) {
+        if (drawMode === 'polygon') {
+            handlePolygonMouseMove(e);
+        } else if (drawMode === 'freehand') {
+            handleFreehandMouseMove(e);
+        }
+    });
+    
+    // 鼠标释放事件
+    canvas.addEventListener('mouseup', function(e) {
+        if (drawMode === 'freehand') {
+            handleFreehandMouseUp(e);
+        }
+    });
+    
+    // 右键点击事件 - 完成多边形
+    canvas.addEventListener('contextmenu', function(e) {
+        if (drawMode === 'polygon' && isDrawingPolygon) {
+            e.preventDefault(); // 阻止默认右键菜单
+            finishPolygon();
+            return false;
+        }
+    });
+    
+    // 多边形模式：鼠标按下
+    function handlePolygonMouseDown(e) {
+        // 忽略右键点击（右键用于完成多边形）
+        if (e.button === 2) {
+            return;
+        }
         
+        var coords = getCanvasCoords(e);
+        
+        if (!isDrawingPolygon) {
+            // 开始新的多边形
+            isDrawingPolygon = true;
+            polygonPoints = [coords];
+        } else {
+            // 添加新顶点
+            polygonPoints.push(coords);
+        }
+        
+        redrawCanvas();
+        drawCurrentPolygon();
+    }
+    
+    // 多边形模式：鼠标移动（显示预览）
+    function handlePolygonMouseMove(e) {
+        if (!isDrawingPolygon) return;
+        
+        redrawCanvas();
+        drawCurrentPolygon();
+        
+        // 显示鼠标位置的预览线
+        var coords = getCanvasCoords(e);
+        if (polygonPoints.length > 0) {
+            ctx.strokeStyle = currentColor + '80'; // 半透明
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath();
+            ctx.moveTo(polygonPoints[polygonPoints.length - 1].x, polygonPoints[polygonPoints.length - 1].y);
+            ctx.lineTo(coords.x, coords.y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+    }
+    
+    // 自由绘制模式：鼠标按下
+    function handleFreehandMouseDown(e) {
         var coords = getCanvasCoords(e);
         isDrawingFreehand = true;
         currentPath = [coords];
-    });
+    }
     
-    // 鼠标移动 - 自由绘制模式
-    canvas.addEventListener('mousemove', function(e) {
+    // 自由绘制模式：鼠标移动
+    function handleFreehandMouseMove(e) {
         if (!isDrawingFreehand) return;
         
         var coords = getCanvasCoords(e);
@@ -306,10 +425,10 @@ $(document).ready(function() {
         
         redrawCanvas();
         drawCurrentPath();
-    });
+    }
     
-    // 鼠标释放 - 自由绘制模式
-    canvas.addEventListener('mouseup', function(e) {
+    // 自由绘制模式：鼠标释放
+    function handleFreehandMouseUp(e) {
         if (!isDrawingFreehand) return;
         
         if (currentPath.length < 3) {
@@ -318,7 +437,38 @@ $(document).ready(function() {
         }
         
         finishFreehand();
-    });
+    }
+    
+    // 完成多边形
+    function finishPolygon() {
+        if (polygonPoints.length < 3) {
+            alert('多边形至少需要3个顶点');
+            resetDrawing();
+            return;
+        }
+        
+        var lesionType = $('#lesionType').val();
+        var notes = $('#annotationNotes').val();
+        
+        // 转换为相对坐标
+        var relativePoints = polygonPoints.map(function(p) {
+            return {
+                x: p.x / canvas.width,
+                y: p.y / canvas.height
+            };
+        });
+        
+        annotations.push({
+            lesion_type: lesionType,
+            color: currentColor,
+            points: relativePoints,
+            notes: notes
+        });
+        
+        resetDrawing();
+        updateAnnotationsList();
+        $('#annotationNotes').val('');
+    }
     
     // 完成自由绘制
     function finishFreehand() {
@@ -361,7 +511,43 @@ $(document).ready(function() {
         $('#annotationNotes').val('');
     }
     
-    // 绘制当前路径
+    // 绘制当前多边形（正在绘制中）
+    function drawCurrentPolygon() {
+        if (polygonPoints.length < 1) return;
+        
+        // 绘制顶点
+        ctx.fillStyle = currentColor;
+        ctx.strokeStyle = currentColor;
+        ctx.lineWidth = 3;
+        
+        polygonPoints.forEach(function(point, index) {
+            // 绘制顶点圆圈
+            ctx.beginPath();
+            ctx.arc(point.x, point.y, 5, 0, 2 * Math.PI);
+            ctx.fill();
+            
+            // 如果是第一个点，用不同的颜色标记
+            if (index === 0) {
+                ctx.fillStyle = '#FFFF00';
+                ctx.beginPath();
+                ctx.arc(point.x, point.y, 3, 0, 2 * Math.PI);
+                ctx.fill();
+                ctx.fillStyle = currentColor;
+            }
+        });
+        
+        // 绘制多边形边
+        if (polygonPoints.length > 1) {
+            ctx.beginPath();
+            ctx.moveTo(polygonPoints[0].x, polygonPoints[0].y);
+            for (var i = 1; i < polygonPoints.length; i++) {
+                ctx.lineTo(polygonPoints[i].x, polygonPoints[i].y);
+            }
+            ctx.stroke();
+        }
+    }
+    
+    // 绘制当前路径（自由绘制）
     function drawCurrentPath() {
         if (currentPath.length < 2) return;
         
@@ -388,6 +574,13 @@ $(document).ready(function() {
         annotations.forEach(function(ann, index) {
             drawAnnotation(ann, index === selectedAnnotationIndex);
         });
+        
+        // 绘制当前正在绘制的多边形或路径
+        if (drawMode === 'polygon' && isDrawingPolygon) {
+            drawCurrentPolygon();
+        } else if (drawMode === 'freehand' && isDrawingFreehand) {
+            drawCurrentPath();
+        }
     }
     
     // 绘制单个标注

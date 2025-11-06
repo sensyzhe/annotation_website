@@ -570,6 +570,65 @@ def save_medical_record(patient_id):
     
     data = request.json
     
+    # ========== 新增字段：基本信息、主诉、现病史等 ==========
+    # 一、基本信息
+    medical_record.hospital_name = data.get('hospital_name')
+    medical_record.internal_record_id = data.get('internal_record_id')
+    medical_record.doctor_name = data.get('doctor_name')
+    medical_record.patient_name = data.get('patient_name')
+    medical_record.gender = data.get('gender')
+    medical_record.age = data.get('age')
+    medical_record.birth_date = data.get('birth_date')
+    medical_record.ethnicity = data.get('ethnicity')
+    medical_record.occupation = data.get('occupation')
+    medical_record.phone = data.get('phone')
+    medical_record.address = data.get('address')
+    medical_record.visit_date = data.get('visit_date')
+    
+    # 二、主诉
+    medical_record.chief_complaint = data.get('chief_complaint')
+    medical_record.disease_duration = data.get('disease_duration')
+    
+    # 三、现病史
+    medical_record.present_illness = data.get('present_illness')
+    
+    # 四、既往史
+    medical_record.past_history = data.get('past_history')
+    
+    # 五、家族史
+    medical_record.family_history = data.get('family_history')
+    
+    # 六、临床检查 - 口腔内检查
+    medical_record.periodontal_condition = data.get('periodontal_condition')
+    medical_record.dentition_type = data.get('dentition_type')
+    medical_record.dentition_completeness = data.get('dentition_completeness')
+    medical_record.decayed_teeth = data.get('decayed_teeth')
+    medical_record.upper_spacing = data.get('upper_spacing')
+    medical_record.upper_spacing_mm = data.get('upper_spacing_mm')
+    medical_record.lower_spacing = data.get('lower_spacing')
+    medical_record.lower_spacing_mm = data.get('lower_spacing_mm')
+    medical_record.molar_relationship_left = data.get('molar_relationship_left')
+    medical_record.molar_relationship_right = data.get('molar_relationship_right')
+    medical_record.canine_relationship_left = data.get('canine_relationship_left')
+    medical_record.canine_relationship_right = data.get('canine_relationship_right')
+    medical_record.occlusal_curve_depth = data.get('occlusal_curve_depth')
+    medical_record.keratinized_gum = data.get('keratinized_gum')
+    
+    # 六、临床检查 - 口腔外检查
+    medical_record.facial_examination = data.get('facial_examination')
+    
+    # 七、辅助检查
+    medical_record.auxiliary_examination = data.get('auxiliary_examination')
+    
+    # 八、诊断
+    medical_record.primary_diagnosis = data.get('primary_diagnosis')
+    medical_record.secondary_diagnosis = data.get('secondary_diagnosis')
+    
+    # 九、治疗计划
+    medical_record.treatment_goal = data.get('treatment_goal')
+    medical_record.treatment_plan = data.get('treatment_plan')
+    
+    # ========== 原有字段：临床检查 - 口腔内检查 ==========
     # 1. 口腔一般情况
     medical_record.oral_hygiene = data.get('oral_hygiene')
     medical_record.periodontal = data.get('periodontal')
@@ -978,27 +1037,52 @@ def export_data():
     from io import BytesIO
     import csv
     from datetime import datetime
+    from sqlalchemy import and_
     
-    # 只导出已完成的病人数据
-    patients = Patient.query.filter_by(status='completed').all()
+    # 只导出已审核通过的数据
+    # 获取所有病人，但只导出病历和口腔图片都已审核通过的病人
+    all_patients = Patient.query.all()
     
-    if len(patients) == 0:
-        flash('没有已完成的标注数据可导出', 'warning')
+    # 筛选出所有数据都已审核通过的病人
+    approved_patients = []
+    for patient in all_patients:
+        # 检查病历：如果有病历，必须已审核通过
+        medical_approved = True
+        if patient.medical_record:
+            medical_approved = (patient.medical_record.is_completed and 
+                              patient.medical_record.review_status == 'approved')
+        
+        # 检查口腔图片：如果有图片，所有图片都必须已审核通过
+        oral_images_approved = True
+        if patient.oral_images:
+            for img in patient.oral_images:
+                if not (img.is_completed and img.review_status == 'approved'):
+                    oral_images_approved = False
+                    break
+        
+        # 只有当所有存在的数据都已审核通过时才导出
+        # 如果病人有病历，病历必须审核通过
+        # 如果病人有口腔图片，所有图片必须审核通过
+        if medical_approved and oral_images_approved and (patient.medical_record is not None or len(patient.oral_images) > 0):
+            approved_patients.append(patient)
+    
+    if len(approved_patients) == 0:
+        flash('没有已审核通过的数据可导出', 'warning')
         return redirect(url_for('main.admin_dashboard'))
     
     # 创建ZIP文件
     memory_file = BytesIO()
     with zipfile.ZipFile(memory_file, 'w', zipfile.ZIP_DEFLATED) as zf:
         # 创建CSV文件
-        csv_content = generate_csv_report(patients)
+        csv_content = generate_csv_report(approved_patients)
         zf.writestr('annotation_report.csv', csv_content.encode('utf-8'))
         
         # 创建JSON文件
-        json_content = generate_json_report(patients)
+        json_content = generate_json_report(approved_patients)
         zf.writestr('annotation_data.json', json_content.encode('utf-8'))
         
         # 复制图片文件
-        for patient in patients:
+        for patient in approved_patients:
             patient_folder = f"patient_{patient.patient_id}/"
             
             # 病历图片（支持多张）

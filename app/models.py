@@ -137,6 +137,74 @@ class MedicalRecord(db.Model):
     # OCR识别结果（JSON格式，存储所有图片的OCR文本）
     ocr_results = db.Column(db.Text)  # JSON字符串：存储OCR识别结果
     
+    # ========== 新增字段：根据新模板重构 ==========
+    # 一、基本信息
+    hospital_name = db.Column(db.String(200))  # 医院名称
+    internal_record_id = db.Column(db.String(100))  # 院内病历号
+    doctor_name = db.Column(db.String(100))  # 医生姓名
+    patient_name = db.Column(db.String(100))  # 姓名
+    gender = db.Column(db.String(10))  # 性别：男/女
+    age = db.Column(db.String(50))  # 年龄
+    birth_date = db.Column(db.String(50))  # 出生日期
+    ethnicity = db.Column(db.String(50))  # 民族
+    occupation = db.Column(db.String(100))  # 职业
+    phone = db.Column(db.String(50))  # 联系电话
+    address = db.Column(db.Text)  # 家庭住址
+    visit_date = db.Column(db.String(50))  # 就诊日期
+    
+    # 二、主诉
+    chief_complaint = db.Column(db.Text)  # 主诉内容
+    disease_duration = db.Column(db.String(100))  # 病程（年/月）
+    
+    # 三、现病史（JSON格式存储详细内容）
+    present_illness = db.Column(db.Text)  # JSON格式：存储现病史的详细内容
+    
+    # 四、既往史（JSON格式存储详细内容）
+    past_history = db.Column(db.Text)  # JSON格式：存储全身病史、口腔既往史、不良习惯史
+    
+    # 五、家族史
+    family_history = db.Column(db.Text)  # JSON格式：存储家族史
+    
+    # 六、临床检查 - 口腔内检查
+    # 牙周情况（JSON格式）
+    periodontal_condition = db.Column(db.Text)  # JSON格式：存储牙周详细检查
+    
+    # 牙列情况（部分已有字段，新增补充）
+    dentition_type = db.Column(db.String(50))  # 牙列类型：恒牙列/混合牙列/乳牙列
+    dentition_completeness = db.Column(db.Text)  # 牙列完整性描述
+    decayed_teeth = db.Column(db.Text)  # 龋坏牙位
+    # 牙齿排列（已有upper_crowding, lower_crowding，补充）
+    upper_spacing = db.Column(db.String(50))  # 上颌间隙
+    upper_spacing_mm = db.Column(db.String(50))  # 上颌间隙总量(mm)
+    lower_spacing = db.Column(db.String(50))  # 下颌间隙
+    lower_spacing_mm = db.Column(db.String(50))  # 下颌间隙总量(mm)
+    
+    # 咬合关系（部分已有，新增补充）
+    # 磨牙关系（已有molar_relationship，可能需要细化）
+    molar_relationship_left = db.Column(db.String(100))  # 左侧磨牙关系
+    molar_relationship_right = db.Column(db.String(100))  # 右侧磨牙关系
+    canine_relationship_left = db.Column(db.String(50))  # 左侧尖牙关系：近中/中性/远中
+    canine_relationship_right = db.Column(db.String(50))  # 右侧尖牙关系：近中/中性/远中
+    occlusal_curve_depth = db.Column(db.String(50))  # 纵HE曲线深度(mm)
+    
+    # 六、临床检查 - 口腔外检查（JSON格式存储详细内容）
+    facial_examination = db.Column(db.Text)  # JSON格式：存储面部形态、唇齿关系等
+    # 关节检查（已有joint_examination字段）
+    
+    # 七、辅助检查
+    auxiliary_examination = db.Column(db.Text)  # JSON格式：存储X线检查、CBCT等
+    
+    # 八、诊断
+    primary_diagnosis = db.Column(db.Text)  # 主要诊断
+    secondary_diagnosis = db.Column(db.Text)  # 次要诊断
+    
+    # 九、治疗计划
+    treatment_goal = db.Column(db.Text)  # 治疗目标/原则
+    treatment_plan = db.Column(db.Text)  # JSON格式：存储治疗方案详情
+    
+    # 其他补充字段
+    keratinized_gum = db.Column(db.String(50))  # 角化龈：薄龈型/厚龈型
+    
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     

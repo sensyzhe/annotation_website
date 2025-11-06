@@ -1,5 +1,41 @@
 {% extends "base.html" %}
 {% block title %}病人详情 - {{ patient.patient_id }}{% endblock %}
+{% set record = patient.medical_record %}
+{% if record.present_illness %}
+    {% set present_illness = record.present_illness|from_json %}
+{% else %}
+    {% set present_illness = {} %}
+{% endif %}
+{% if record.past_history %}
+    {% set past_history = record.past_history|from_json %}
+{% else %}
+    {% set past_history = {} %}
+{% endif %}
+{% if record.family_history %}
+    {% set family_history = record.family_history|from_json %}
+{% else %}
+    {% set family_history = {} %}
+{% endif %}
+{% if record.periodontal_condition %}
+    {% set periodontal_condition = record.periodontal_condition|from_json %}
+{% else %}
+    {% set periodontal_condition = {} %}
+{% endif %}
+{% if record.facial_examination %}
+    {% set facial_examination = record.facial_examination|from_json %}
+{% else %}
+    {% set facial_examination = {} %}
+{% endif %}
+{% if record.auxiliary_examination %}
+    {% set auxiliary_examination = record.auxiliary_examination|from_json %}
+{% else %}
+    {% set auxiliary_examination = {} %}
+{% endif %}
+{% if record.treatment_plan %}
+    {% set treatment_plan = record.treatment_plan|from_json %}
+{% else %}
+    {% set treatment_plan = {} %}
+{% endif %}
 
 {% block extra_css %}
 <style>
@@ -91,97 +127,220 @@
                     {% endif %}
                     
                     {% if patient.medical_record.is_completed %}
-                    <!-- 病历标注内容 -->
+                    <!-- 病历标注内容 - 使用新模板格式 -->
                     <div class="mb-3">
                         <h6 class="text-primary mb-2"><i class="bi bi-list-check"></i> 标注内容（完整）</h6>
-                        <div class="table-responsive" style="max-height: 500px; overflow-y: auto;">
+                        <div class="table-responsive" style="max-height: 600px; overflow-y: auto;">
                             <table class="table table-sm table-bordered">
                                 <tbody>
-                                    <!-- 1. 口腔一般情况 -->
-                                    <tr class="table-info"><td colspan="2" class="fw-bold">1. 口腔一般情况</td></tr>
-                                    <tr><td class="fw-bold bg-light" style="width: 40%;">口腔卫生</td><td>{{ patient.medical_record.oral_hygiene or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">牙周</td><td>{{ patient.medical_record.periodontal or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">龋齿</td><td>{{ patient.medical_record.dental_caries or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">滞留乳牙</td><td>{{ patient.medical_record.retained_deciduous_teeth or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">早失牙</td><td>{{ patient.medical_record.early_lost_teeth or '-' }}</td></tr>
+                                    <!-- 一、基本信息 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">一、基本信息</td></tr>
+                                    {% if record.hospital_name %}<tr><td class="fw-bold bg-light" style="width: 40%;">医院名称</td><td>{{ record.hospital_name }}</td></tr>{% endif %}
+                                    {% if record.internal_record_id %}<tr><td class="fw-bold bg-light">院内病历号</td><td>{{ record.internal_record_id }}</td></tr>{% endif %}
+                                    {% if record.doctor_name %}<tr><td class="fw-bold bg-light">医生姓名</td><td>{{ record.doctor_name }}</td></tr>{% endif %}
+                                    {% if record.patient_name %}<tr><td class="fw-bold bg-light">姓名</td><td>{{ record.patient_name }}</td></tr>{% endif %}
+                                    {% if record.gender %}<tr><td class="fw-bold bg-light">性别</td><td>{{ record.gender }}</td></tr>{% endif %}
+                                    {% if record.age %}<tr><td class="fw-bold bg-light">年龄</td><td>{{ record.age }}</td></tr>{% endif %}
+                                    {% if record.birth_date %}<tr><td class="fw-bold bg-light">出生日期</td><td>{{ record.birth_date }}</td></tr>{% endif %}
+                                    {% if record.ethnicity %}<tr><td class="fw-bold bg-light">民族</td><td>{{ record.ethnicity }}</td></tr>{% endif %}
+                                    {% if record.occupation %}<tr><td class="fw-bold bg-light">职业</td><td>{{ record.occupation }}</td></tr>{% endif %}
+                                    {% if record.phone %}<tr><td class="fw-bold bg-light">联系电话</td><td>{{ record.phone }}</td></tr>{% endif %}
+                                    {% if record.address %}<tr><td class="fw-bold bg-light">家庭住址</td><td>{{ record.address }}</td></tr>{% endif %}
+                                    {% if record.visit_date %}<tr><td class="fw-bold bg-light">就诊日期</td><td>{{ record.visit_date }}</td></tr>{% endif %}
                                     
-                                    <!-- 2. 𬌗类型 -->
-                                    <tr class="table-info"><td colspan="2" class="fw-bold">2. 𬌗类型</td></tr>
-                                    <tr><td class="fw-bold bg-light">𬌗类型</td><td>{{ patient.medical_record.occlusion_type or '-' }}</td></tr>
+                                    <!-- 二、主诉 -->
+                                    {% if record.chief_complaint %}
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">二、主诉</td></tr>
+                                    <tr><td class="fw-bold bg-light">主诉</td><td>{{ record.chief_complaint }}</td></tr>
+                                    {% if record.disease_duration %}<tr><td class="fw-bold bg-light">病程</td><td>{{ record.disease_duration }}</td></tr>{% endif %}
+                                    {% endif %}
                                     
-                                    <!-- 3. 磨牙关系 -->
-                                    <tr class="table-info"><td colspan="2" class="fw-bold">3. 磨牙关系</td></tr>
-                                    <tr><td class="fw-bold bg-light">磨牙关系</td><td>{{ patient.medical_record.molar_relationship or '-' }}</td></tr>
+                                    <!-- 三、现病史 -->
+                                    {% if present_illness %}
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">三、现病史</td></tr>
+                                    {% if present_illness.onset_time %}<tr><td class="fw-bold bg-light">主诉症状出现时间</td><td>{{ present_illness.onset_time }}</td></tr>{% endif %}
+                                    {% if present_illness.initial_manifestation %}<tr><td class="fw-bold bg-light">初始表现</td><td>{{ present_illness.initial_manifestation }}</td></tr>{% endif %}
+                                    {% if present_illness.progress %}<tr><td class="fw-bold bg-light">症状发展变化</td><td>{{ present_illness.progress }}{% if present_illness.progress_detail %}：{{ present_illness.progress_detail }}{% endif %}</td></tr>{% endif %}
+                                    {% if present_illness.treatment_have == '有' or present_illness.treatment %}
+                                    <tr><td class="fw-bold bg-light">既往相关治疗史</td><td>有{% if present_illness.treatment.time %}（治疗时间：{{ present_illness.treatment.time }}）{% endif %}{% if present_illness.treatment.method %}，治疗方式：{{ present_illness.treatment.method }}{% endif %}{% if present_illness.treatment.effect %}，治疗效果：{{ present_illness.treatment.effect }}{% endif %}</td></tr>
+                                    {% endif %}
+                                    {% if present_illness.concomitant.have == '有' %}<tr><td class="fw-bold bg-light">伴随症状</td><td>有{% if present_illness.concomitant.detail %}：{{ present_illness.concomitant.detail }}{% endif %}</td></tr>{% endif %}
+                                    {% if present_illness.hygiene %}
+                                    <tr><td class="fw-bold bg-light">口腔卫生习惯</td><td>刷牙频率：{{ present_illness.hygiene.brush_freq or '-' }}次/日，刷牙方式：{{ present_illness.hygiene.brush_method or '-' }}，是否使用牙线/冲牙器：{{ present_illness.hygiene.use_floss or '-' }}</td></tr>
+                                    {% endif %}
+                                    {% endif %}
                                     
-                                    <!-- 4. 前牙覆𬌗 -->
-                                    <tr class="table-info"><td colspan="2" class="fw-bold">4. 前牙覆𬌗</td></tr>
-                                    <tr><td class="fw-bold bg-light">前牙覆𬌗</td><td>{{ patient.medical_record.anterior_overbite or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">咬伤龈肉</td><td>{{ patient.medical_record.gingival_bite or '-' }}</td></tr>
+                                    <!-- 四、既往史 -->
+                                    {% if past_history %}
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">四、既往史</td></tr>
+                                    {% if past_history.systemic %}
+                                    <tr><td class="fw-bold bg-light">系统性疾病</td><td>{{ past_history.systemic.have or '-' }}{% if past_history.systemic.have == '有' %}{% if past_history.systemic.detail %}，具体：{{ past_history.systemic.detail }}{% endif %}{% if past_history.systemic.treatment %}，目前治疗情况：{{ past_history.systemic.treatment }}{% endif %}{% endif %}</td></tr>
+                                    {% endif %}
+                                    {% if past_history.allergy %}
+                                    <tr><td class="fw-bold bg-light">过敏史</td><td>{{ past_history.allergy.have or '-' }}{% if past_history.allergy.have == '有' %}{% if past_history.allergy.allergen %}，过敏原：{{ past_history.allergy.allergen }}{% endif %}{% if past_history.allergy.reaction %}，过敏反应：{{ past_history.allergy.reaction }}{% endif %}{% endif %}</td></tr>
+                                    {% endif %}
+                                    {% if past_history.infection %}
+                                    <tr><td class="fw-bold bg-light">传染病史</td><td>{{ past_history.infection.have or '-' }}{% if past_history.infection.have == '有' and past_history.infection.detail %}，具体：{{ past_history.infection.detail }}{% endif %}</td></tr>
+                                    {% endif %}
+                                    {% if past_history.surgery %}
+                                    <tr><td class="fw-bold bg-light">手术史</td><td>{{ past_history.surgery.have or '-' }}{% if past_history.surgery.have == '有' %}{% if past_history.surgery.name %}，手术名称：{{ past_history.surgery.name }}{% endif %}{% if past_history.surgery.time %}，手术时间：{{ past_history.surgery.time }}{% endif %}{% if past_history.surgery.recovery %}，恢复情况：{{ past_history.surgery.recovery }}{% endif %}{% endif %}</td></tr>
+                                    {% endif %}
+                                    {% if past_history.trauma %}
+                                    <tr><td class="fw-bold bg-light">外伤史</td><td>{{ past_history.trauma.have or '-' }}{% if past_history.trauma.have == '有' %}{% if past_history.trauma.site %}，外伤部位：{{ past_history.trauma.site }}{% endif %}{% if past_history.trauma.time %}，外伤时间：{{ past_history.trauma.time }}{% endif %}{% if past_history.trauma.recovery %}，恢复情况：{{ past_history.trauma.recovery }}{% endif %}{% endif %}</td></tr>
+                                    {% endif %}
+                                    {% if past_history.ent %}
+                                    <tr><td class="fw-bold bg-light">耳鼻咽喉疾病史</td><td>{{ past_history.ent.have or '-' }}{% if past_history.ent.have == '有' %}{% if past_history.ent.disease %}，具体疾病：{{ past_history.ent.disease }}{% endif %}{% if past_history.ent.dx_time %}，诊断时间：{{ past_history.ent.dx_time }}{% endif %}{% if past_history.ent.tx %}，治疗方式：{{ past_history.ent.tx }}{% endif %}{% if past_history.ent.status %}，目前状况：{{ past_history.ent.status }}{% endif %}{% endif %}</td></tr>
+                                    {% endif %}
+                                    {% if past_history.oral_history %}
+                                    <tr><td class="fw-bold bg-light">口腔既往史</td><td>
+                                        {% if past_history.oral_history.caries and past_history.oral_history.caries.have == '有' %}龋齿治疗史：{{ past_history.oral_history.caries.teeth or '-' }}{% if past_history.oral_history.caries.method %}，治疗方式：{{ past_history.oral_history.caries.method }}{% endif %}{% if past_history.oral_history.caries.time %}，治疗时间：{{ past_history.oral_history.caries.time }}{% endif %}；{% endif %}
+                                        {% if past_history.oral_history.perio and past_history.oral_history.perio.have == '有' %}牙周病史：{{ past_history.oral_history.perio.dx or '-' }}{% if past_history.oral_history.perio.tx %}，治疗方式：{{ past_history.oral_history.perio.tx }}{% endif %}{% if past_history.oral_history.perio.time %}，治疗时间：{{ past_history.oral_history.perio.time }}{% endif %}；{% endif %}
+                                        {% if past_history.oral_history.extraction and past_history.oral_history.extraction.have == '有' %}牙齿拔除史：{{ past_history.oral_history.extraction.teeth or '-' }}{% if past_history.oral_history.extraction.reason %}，拔除原因：{{ past_history.oral_history.extraction.reason }}{% endif %}{% if past_history.oral_history.extraction.time %}，拔除时间：{{ past_history.oral_history.extraction.time }}{% endif %}；{% endif %}
+                                        {% if past_history.oral_history.prosthesis and past_history.oral_history.prosthesis.have == '有' %}修复治疗史：{{ past_history.oral_history.prosthesis.teeth or '-' }}{% if past_history.oral_history.prosthesis.type %}，修复体类型：{{ past_history.oral_history.prosthesis.type }}{% endif %}{% if past_history.oral_history.prosthesis.time %}，时间：{{ past_history.oral_history.prosthesis.time }}{% endif %}；{% endif %}
+                                        {% if past_history.oral_history.implant and past_history.oral_history.implant.have == '有' %}种植治疗史：{{ past_history.oral_history.implant.teeth or '-' }}{% if past_history.oral_history.implant.time %}，时间：{{ past_history.oral_history.implant.time }}{% endif %}；{% endif %}
+                                        {% if past_history.oral_history.other and past_history.oral_history.other.have == '有' %}其他口腔治疗史：{{ past_history.oral_history.other.detail or '-' }}；{% endif %}
+                                    </td></tr>
+                                    {% endif %}
+                                    {% if past_history.bad_habits %}
+                                    <tr><td class="fw-bold bg-light">不良习惯史</td><td>
+                                        {% if past_history.bad_habits.oral_breathe and past_history.bad_habits.oral_breathe.have == '有' %}口呼吸：{{ past_history.bad_habits.oral_breathe.freq or '-' }}；{% endif %}
+                                        {% if past_history.bad_habits.sucking and past_history.bad_habits.sucking.have == '有' %}吮指/吮物：{{ past_history.bad_habits.sucking.item or '-' }}；{% endif %}
+                                        {% if past_history.bad_habits.lips_cheek and past_history.bad_habits.lips_cheek.have == '有' %}咬唇/咬颊：{{ past_history.bad_habits.lips_cheek.type or '-' }}；{% endif %}
+                                        {% if past_history.bad_habits.tongue and past_history.bad_habits.tongue.have == '有' %}吐舌：{{ past_history.bad_habits.tongue.site or '-' }}；{% endif %}
+                                        {% if past_history.bad_habits.chewing and past_history.bad_habits.chewing.have == '有' %}偏侧咀嚼：{{ past_history.bad_habits.chewing.side or '-' }}；{% endif %}
+                                        {% if past_history.bad_habits.other and past_history.bad_habits.other.have == '有' %}其他：{{ past_history.bad_habits.other.detail or '-' }}；{% endif %}
+                                    </td></tr>
+                                    {% endif %}
+                                    {% endif %}
                                     
-                                    <!-- 5. 前牙覆盖 -->
-                                    <tr class="table-info"><td colspan="2" class="fw-bold">5. 前牙覆盖</td></tr>
-                                    <tr><td class="fw-bold bg-light">前牙覆盖</td><td>{{ patient.medical_record.anterior_overjet or '-' }}{% if patient.medical_record.anterior_overjet_mm %} ({{ patient.medical_record.anterior_overjet_mm }}mm){% endif %}</td></tr>
+                                    <!-- 五、家族史 -->
+                                    {% if family_history %}
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">五、家族史</td></tr>
+                                    {% if family_history.malocclusion %}
+                                    <tr><td class="fw-bold bg-light">错颌畸形史</td><td>{{ family_history.malocclusion.have or '-' }}{% if family_history.malocclusion.have == '有' %}{% if family_history.malocclusion.relation %}，患者关系：{{ family_history.malocclusion.relation }}{% endif %}{% if family_history.malocclusion.type %}，畸形类型：{{ family_history.malocclusion.type }}{% endif %}{% endif %}</td></tr>
+                                    {% endif %}
+                                    {% if family_history.genetic %}
+                                    <tr><td class="fw-bold bg-light">遗传性疾病史</td><td>{{ family_history.genetic.have or '-' }}{% if family_history.genetic.have == '有' %}{% if family_history.genetic.name %}，疾病名称：{{ family_history.genetic.name }}{% endif %}{% if family_history.genetic.mode %}，遗传方式：{{ family_history.genetic.mode }}{% endif %}{% endif %}</td></tr>
+                                    {% endif %}
+                                    {% endif %}
                                     
-                                    <!-- 6. 前牙开𬌗 -->
-                                    <tr class="table-info"><td colspan="2" class="fw-bold">6. 前牙开𬌗</td></tr>
-                                    <tr><td class="fw-bold bg-light">前牙开𬌗</td><td>{{ patient.medical_record.anterior_open_bite or '-' }}{% if patient.medical_record.anterior_open_bite_mm %} ({{ patient.medical_record.anterior_open_bite_mm }}mm){% endif %}</td></tr>
+                                    <!-- 六、临床检查 - 口腔内检查 -->
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">六、临床检查 - 口腔内检查</td></tr>
+                                    {% if record.oral_hygiene %}<tr><td class="fw-bold bg-light">口腔卫生</td><td>{{ record.oral_hygiene }}</td></tr>{% endif %}
+                                    {% if periodontal_condition %}
+                                    {% if periodontal_condition.oral_hygiene %}<tr><td class="fw-bold bg-light">口腔卫生</td><td>{{ periodontal_condition.oral_hygiene }}</td></tr>{% endif %}
+                                    {% if periodontal_condition.dental_calculus %}<tr><td class="fw-bold bg-light">牙石</td><td>{{ periodontal_condition.dental_calculus }}</td></tr>{% endif %}
+                                    {% if periodontal_condition.soft_plaque %}<tr><td class="fw-bold bg-light">软垢</td><td>{{ periodontal_condition.soft_plaque }}</td></tr>{% endif %}
+                                    {% if periodontal_condition.gingival_color %}<tr><td class="fw-bold bg-light">牙龈颜色</td><td>{{ periodontal_condition.gingival_color }}{% if periodontal_condition.gingival_color_teeth %}（异常牙位：{{ periodontal_condition.gingival_color_teeth }}）{% endif %}</td></tr>{% endif %}
+                                    {% if periodontal_condition.gingival_shape %}<tr><td class="fw-bold bg-light">牙龈形态</td><td>{{ periodontal_condition.gingival_shape }}{% if periodontal_condition.gingival_shape == '萎缩' %}{% if periodontal_condition.gingival_shape_teeth %}（萎缩牙位：{{ periodontal_condition.gingival_shape_teeth }}）{% endif %}{% if periodontal_condition.gingival_shape_exposure %}，根面暴露：{{ periodontal_condition.gingival_shape_exposure }}{% endif %}{% endif %}</td></tr>{% endif %}
+                                    {% if periodontal_condition.gingival_texture %}<tr><td class="fw-bold bg-light">牙龈质地</td><td>{{ periodontal_condition.gingival_texture }}{% if periodontal_condition.gingival_texture_teeth %}（异常牙位：{{ periodontal_condition.gingival_texture_teeth }}）{% endif %}</td></tr>{% endif %}
+                                    {% if periodontal_condition.gingival_bleeding %}<tr><td class="fw-bold bg-light">出血情况</td><td>{{ periodontal_condition.gingival_bleeding }}{% if periodontal_condition.gingival_bleeding != '无出血' %}{% if periodontal_condition.gingival_bleeding_teeth %}（出血牙位：{{ periodontal_condition.gingival_bleeding_teeth }}）{% endif %}{% if periodontal_condition.gingival_bleeding_index %}，BI/SBI指数：{{ periodontal_condition.gingival_bleeding_index }}{% endif %}{% endif %}</td></tr>{% endif %}
+                                    {% if periodontal_condition.gingival_pus %}<tr><td class="fw-bold bg-light">溢脓</td><td>{{ periodontal_condition.gingival_pus }}{% if periodontal_condition.gingival_pus == '有' %}{% if periodontal_condition.gingival_pus_teeth %}（溢脓牙位：{{ periodontal_condition.gingival_pus_teeth }}）{% endif %}{% if periodontal_condition.gingival_pus_nature %}，脓液性质：{{ periodontal_condition.gingival_pus_nature }}{% endif %}{% endif %}</td></tr>{% endif %}
+                                    {% if periodontal_condition.tooth_mobility %}<tr><td class="fw-bold bg-light">牙齿松动</td><td>{{ periodontal_condition.tooth_mobility }}</td></tr>{% endif %}
+                                    {% endif %}
+                                    {% if record.dentition_type %}<tr><td class="fw-bold bg-light">牙列类型</td><td>{{ record.dentition_type }}</td></tr>{% endif %}
+                                    {% if record.dentition_completeness %}<tr><td class="fw-bold bg-light">牙列完整性</td><td>{{ record.dentition_completeness }}</td></tr>{% endif %}
+                                    {% if record.decayed_teeth %}<tr><td class="fw-bold bg-light">龋坏牙位</td><td>{{ record.decayed_teeth }}</td></tr>{% endif %}
+                                    {% if record.upper_arrangement or record.lower_arrangement %}
+                                    <tr><td class="fw-bold bg-light">牙齿排列</td><td>
+                                        上颌：{{ record.upper_arrangement or '-' }}{% if record.upper_arrangement == '拥挤' and record.upper_crowding_mm %}（拥挤总量：{{ record.upper_crowding_mm }}mm）{% endif %}{% if record.upper_arrangement == '间隙' and record.upper_spacing_mm %}（间隙总量：{{ record.upper_spacing_mm }}mm）{% endif %}；
+                                        下颌：{{ record.lower_arrangement or '-' }}{% if record.lower_arrangement == '拥挤' and record.lower_crowding_mm %}（拥挤总量：{{ record.lower_crowding_mm }}mm）{% endif %}{% if record.lower_arrangement == '间隙' and record.lower_spacing_mm %}（间隙总量：{{ record.lower_spacing_mm }}mm）{% endif %}
+                                    </td></tr>
+                                    {% endif %}
+                                    {% if record.molar_relationship_left or record.molar_relationship_right %}
+                                    <tr><td class="fw-bold bg-light">磨牙关系</td><td>左侧：{{ record.molar_relationship_left or '-' }}；右侧：{{ record.molar_relationship_right or '-' }}</td></tr>
+                                    {% endif %}
+                                    {% if record.canine_relationship_left or record.canine_relationship_right %}
+                                    <tr><td class="fw-bold bg-light">尖牙关系</td><td>左侧：{{ record.canine_relationship_left or '-' }}；右侧：{{ record.canine_relationship_right or '-' }}</td></tr>
+                                    {% endif %}
+                                    {% if record.occlusal_curve_depth %}<tr><td class="fw-bold bg-light">纵𬌗曲线</td><td>深度：{{ record.occlusal_curve_depth }}mm</td></tr>{% endif %}
+                                    {% if record.anterior_overbite %}<tr><td class="fw-bold bg-light">前牙覆𬌗</td><td>{{ record.anterior_overbite }}{% if record.gingival_bite %}，咬伤龈肉：{{ record.gingival_bite }}{% endif %}</td></tr>{% endif %}
+                                    {% if record.anterior_overjet_type %}<tr><td class="fw-bold bg-light">前牙覆盖</td><td>{{ record.anterior_overjet_type }}{% if record.anterior_overjet_type == '深覆盖' and record.anterior_overjet_mm %}（{{ record.anterior_overjet_mm }}mm）{% endif %}</td></tr>{% endif %}
+                                    {% if record.upper_arch_width or record.lower_arch_width %}
+                                    <tr><td class="fw-bold bg-light">牙弓宽度</td><td>上牙弓：{{ record.upper_arch_width or '-' }}；下牙弓：{{ record.lower_arch_width or '-' }}</td></tr>
+                                    {% endif %}
+                                    {% if record.crossbite %}<tr><td class="fw-bold bg-light">反𬌗</td><td>{{ record.crossbite }}</td></tr>{% endif %}
+                                    {% if record.upper_midline or record.lower_midline %}
+                                    <tr><td class="fw-bold bg-light">中线</td><td>上中线：{{ record.upper_midline or '-' }}{% if record.upper_midline_mm %}（{{ record.upper_midline_mm }}mm）{% endif %}；下中线：{{ record.lower_midline or '-' }}{% if record.lower_midline_mm %}（{{ record.lower_midline_mm }}mm）{% endif %}</td></tr>
+                                    {% endif %}
+                                    {% if record.keratinized_gum %}<tr><td class="fw-bold bg-light">角化龈</td><td>{{ record.keratinized_gum }}</td></tr>{% endif %}
                                     
-                                    <!-- 7. 牙列拥挤 -->
-                                    <tr class="table-info"><td colspan="2" class="fw-bold">7. 牙列拥挤</td></tr>
-                                    <tr><td class="fw-bold bg-light">上牙弓拥挤</td><td>{{ patient.medical_record.upper_crowding or '-' }}{% if patient.medical_record.upper_crowding_mm %} ({{ patient.medical_record.upper_crowding_mm }}mm){% endif %}</td></tr>
-                                    <tr><td class="fw-bold bg-light">下牙弓拥挤</td><td>{{ patient.medical_record.lower_crowding or '-' }}{% if patient.medical_record.lower_crowding_mm %} ({{ patient.medical_record.lower_crowding_mm }}mm){% endif %}</td></tr>
+                                    <!-- 七、临床检查 - 口腔外检查 -->
+                                    {% if facial_examination %}
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">七、临床检查 - 口腔外检查</td></tr>
+                                    {% if facial_examination.frontal %}
+                                    <tr><td class="fw-bold bg-light">正面观</td><td>{{ facial_examination.frontal.symmetry or '-' }}{% if facial_examination.frontal.detail %}（{{ facial_examination.frontal.detail }}）{% endif %}</td></tr>
+                                    {% endif %}
+                                    {% if facial_examination.proportion %}
+                                    <tr><td class="fw-bold bg-light">面部比例</td><td>中1/3：{{ facial_examination.proportion.middle_third or '-' }}；下1/3：{{ facial_examination.proportion.lower_third or '-' }}</td></tr>
+                                    {% endif %}
+                                    {% if facial_examination.profile %}<tr><td class="fw-bold bg-light">侧面观</td><td>{{ facial_examination.profile }}</td></tr>{% endif %}
+                                    {% if facial_examination.lip %}<tr><td class="fw-bold bg-light">唇形</td><td>{{ facial_examination.lip.shape or '-' }}{% if facial_examination.lip.mm %}（{{ facial_examination.lip.mm }}mm）{% endif %}</td></tr>{% endif %}
+                                    {% if facial_examination.mentolabial %}<tr><td class="fw-bold bg-light">颏唇沟/颏窝</td><td>颏唇沟：{{ facial_examination.mentolabial.fold or '-' }}；颏窝：{{ facial_examination.mentolabial.fossa or '-' }}</td></tr>{% endif %}
+                                    {% if facial_examination.lip_teeth %}
+                                    <tr><td class="fw-bold bg-light">唇齿关系</td><td>
+                                        静态：{{ facial_examination.lip_teeth.static or '-' }}{% if facial_examination.lip_teeth.static_mm %}（{{ facial_examination.lip_teeth.static_mm }}mm）{% endif %}；
+                                        动态：{{ facial_examination.lip_teeth.dynamic or '-' }}{% if facial_examination.lip_teeth.dynamic_mm %}（{{ facial_examination.lip_teeth.dynamic_mm }}mm）{% endif %}
+                                    </td></tr>
+                                    {% endif %}
+                                    {% if facial_examination.tmj %}
+                                    <tr><td class="fw-bold bg-light">颞下颌关节检查</td><td>
+                                        {% if facial_examination.tmj.tenderness %}关节区触诊：{{ facial_examination.tmj.tenderness.have or '-' }}{% if facial_examination.tmj.tenderness.have == '有压痛' %}{% if facial_examination.tmj.tenderness.site %}（{{ facial_examination.tmj.tenderness.site }}）{% endif %}{% if facial_examination.tmj.tenderness.degree %}，{{ facial_examination.tmj.tenderness.degree }}{% endif %}{% endif %}；{% endif %}
+                                        {% if facial_examination.tmj.mouth_open %}开口度：{{ facial_examination.tmj.mouth_open }}mm；{% endif %}
+                                        {% if facial_examination.tmj.mouth_type %}开口型：{{ facial_examination.tmj.mouth_type }}{% if facial_examination.tmj.mouth_type == '偏斜' %}{% if facial_examination.tmj.mouth_side %}（{{ facial_examination.tmj.mouth_side }}）{% endif %}{% if facial_examination.tmj.mouth_distance %}，{{ facial_examination.tmj.mouth_distance }}mm{% endif %}{% endif %}；{% endif %}
+                                        {% if facial_examination.tmj.click %}关节弹响：{{ facial_examination.tmj.click.have or '-' }}{% if facial_examination.tmj.click.have == '有' %}{% if facial_examination.tmj.click.side %}（{{ facial_examination.tmj.click.side }}）{% endif %}{% if facial_examination.tmj.click.time %}，{{ facial_examination.tmj.click.time }}{% endif %}{% if facial_examination.tmj.click.nature %}，{{ facial_examination.tmj.click.nature }}{% endif %}{% endif %}
+                                        {% endif %}
+                                    </td></tr>
+                                    {% endif %}
+                                    {% endif %}
                                     
-                                    <!-- 8. 牙弓特征 -->
-                                    <tr class="table-info"><td colspan="2" class="fw-bold">8. 牙弓特征</td></tr>
-                                    <tr><td class="fw-bold bg-light">牙弓宽度</td><td>{{ patient.medical_record.arch_width or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">纵𬌗曲线</td><td>{{ patient.medical_record.occlusal_curve or '-' }}</td></tr>
+                                    <!-- 八、辅助检查 -->
+                                    {% if auxiliary_examination %}
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">八、辅助检查</td></tr>
+                                    {% if auxiliary_examination.ceph %}
+                                    <tr><td class="fw-bold bg-light">头颅侧位片</td><td>{% if auxiliary_examination.ceph.date %}{{ auxiliary_examination.ceph.date }}{% endif %}（接系统）</td></tr>
+                                    {% endif %}
+                                    {% if auxiliary_examination.opg %}
+                                    <tr><td class="fw-bold bg-light">全口曲面断层片</td><td>
+                                        {% if auxiliary_examination.opg.date %}日期：{{ auxiliary_examination.opg.date }}；{% endif %}
+                                        {% if auxiliary_examination.opg.root_resorption %}有无牙根吸收：{{ auxiliary_examination.opg.root_resorption.have or '-' }}{% if auxiliary_examination.opg.root_resorption.have == '有' %}{% if auxiliary_examination.opg.root_resorption.teeth %}（牙位：{{ auxiliary_examination.opg.root_resorption.teeth }}）{% endif %}{% if auxiliary_examination.opg.root_resorption.degree %}，吸收程度：{{ auxiliary_examination.opg.root_resorption.degree }}{% endif %}{% endif %}；{% endif %}
+                                        {% if auxiliary_examination.opg.impacted %}有无埋伏牙：{{ auxiliary_examination.opg.impacted.have or '-' }}{% if auxiliary_examination.opg.impacted.have == '有' and auxiliary_examination.opg.impacted.teeth %}（埋伏牙位：{{ auxiliary_examination.opg.impacted.teeth }}）{% endif %}；{% endif %}
+                                        {% if auxiliary_examination.opg.bone_lesion %}有无颌骨病变：{{ auxiliary_examination.opg.bone_lesion.have or '-' }}{% if auxiliary_examination.opg.bone_lesion.have == '有' and auxiliary_examination.opg.bone_lesion.detail %}（具体：{{ auxiliary_examination.opg.bone_lesion.detail }}）{% endif %}；{% endif %}
+                                        {% if auxiliary_examination.opg.periodontal_bone %}牙周骨组织情况：{{ auxiliary_examination.opg.periodontal_bone }}{% endif %}
+                                    </td></tr>
+                                    {% endif %}
+                                    {% if auxiliary_examination.cbct %}<tr><td class="fw-bold bg-light">CBCT</td><td>{{ auxiliary_examination.cbct }}</td></tr>{% endif %}
+                                    {% if auxiliary_examination.other %}<tr><td class="fw-bold bg-light">其他检查</td><td>{{ auxiliary_examination.other }}</td></tr>{% endif %}
+                                    {% endif %}
                                     
-                                    <!-- 9. 错𬌗牙齿 -->
-                                    <tr class="table-info"><td colspan="2" class="fw-bold">9. 错𬌗牙齿</td></tr>
-                                    <tr><td class="fw-bold bg-light">反𬌗</td><td>{{ patient.medical_record.crossbite or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">唇颊向</td><td>{{ patient.medical_record.labial_buccal or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">舌腭向</td><td>{{ patient.medical_record.lingual_palatal or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">低位</td><td>{{ patient.medical_record.infraposition or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">高位</td><td>{{ patient.medical_record.supraposition or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">下颌后退</td><td>{{ patient.medical_record.mandibular_retrusion or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">开𬌗</td><td>{{ patient.medical_record.open_bite or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">拥挤</td><td>{{ patient.medical_record.crowding or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">锁𬌗</td><td>{{ patient.medical_record.scissors_bite or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">扭转</td><td>{{ patient.medical_record.rotation or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">内翻</td><td>{{ patient.medical_record.inversion or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">外翻</td><td>{{ patient.medical_record.eversion or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">多生牙</td><td>{{ patient.medical_record.supernumerary_teeth or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">先天缺失</td><td>{{ patient.medical_record.congenital_missing or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">发育不良</td><td>{{ patient.medical_record.hypoplasia or '-' }}</td></tr>
+                                    <!-- 九、诊断 -->
+                                    {% if record.primary_diagnosis or record.secondary_diagnosis %}
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">九、诊断</td></tr>
+                                    {% if record.primary_diagnosis %}<tr><td class="fw-bold bg-light">主要诊断</td><td>{{ record.primary_diagnosis }}</td></tr>{% endif %}
+                                    {% if record.secondary_diagnosis %}<tr><td class="fw-bold bg-light">次要诊断</td><td>{{ record.secondary_diagnosis }}</td></tr>{% endif %}
+                                    {% endif %}
                                     
-                                    <!-- 10. 中线 -->
-                                    <tr class="table-info"><td colspan="2" class="fw-bold">10. 中线</td></tr>
-                                    <tr><td class="fw-bold bg-light">上中线</td><td>{{ patient.medical_record.upper_midline or '-' }}{% if patient.medical_record.upper_midline_mm %} ({{ patient.medical_record.upper_midline_mm }}mm){% endif %}</td></tr>
-                                    <tr><td class="fw-bold bg-light">下中线</td><td>{{ patient.medical_record.lower_midline or '-' }}{% if patient.medical_record.lower_midline_mm %} ({{ patient.medical_record.lower_midline_mm }}mm){% endif %}</td></tr>
-                                    
-                                    <!-- 11. 其他 -->
-                                    <tr class="table-info"><td colspan="2" class="fw-bold">11. 其他</td></tr>
-                                    <tr><td class="fw-bold bg-light">其他备注</td><td>{{ patient.medical_record.other_notes or '-' }}</td></tr>
-                                    
-                                    <!-- 12. 颌体 -->
-                                    <tr class="table-info"><td colspan="2" class="fw-bold">12. 颌体</td></tr>
-                                    <tr><td class="fw-bold bg-light">上颌</td><td>{{ patient.medical_record.maxilla or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">下颌</td><td>{{ patient.medical_record.mandible or '-' }}</td></tr>
-                                    
-                                    <!-- 13. 齿槽座 -->
-                                    <tr class="table-info"><td colspan="2" class="fw-bold">13. 齿槽座</td></tr>
-                                    <tr><td class="fw-bold bg-light">上齿槽座</td><td>{{ patient.medical_record.upper_alveolar or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">下齿槽座</td><td>{{ patient.medical_record.lower_alveolar or '-' }}</td></tr>
-                                    
-                                    <!-- 14. 面部 -->
-                                    <tr class="table-info"><td colspan="2" class="fw-bold">14. 面部</td></tr>
-                                    <tr><td class="fw-bold bg-light">面部对称性</td><td>{{ patient.medical_record.facial_symmetry or '-' }}{% if patient.medical_record.facial_symmetry_mm %} ({{ patient.medical_record.facial_symmetry_mm }}mm){% endif %}</td></tr>
-                                    <tr><td class="fw-bold bg-light">面中1/3</td><td>{{ patient.medical_record.middle_third or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">面下1/3</td><td>{{ patient.medical_record.lower_third or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">颊唇沟</td><td>{{ patient.medical_record.nasolabial_fold or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">开唇露齿</td><td>{{ patient.medical_record.lip_incompetence or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">颊窝</td><td>{{ patient.medical_record.buccal_fossa or '-' }}</td></tr>
-                                    <tr><td class="fw-bold bg-light">关节检查</td><td>{{ patient.medical_record.joint_examination or '-' }}</td></tr>
+                                    <!-- 十、治疗计划 -->
+                                    {% if treatment_plan or record.treatment_goal %}
+                                    <tr class="table-info"><td colspan="2" class="fw-bold">十、治疗计划</td></tr>
+                                    {% if record.treatment_goal %}<tr><td class="fw-bold bg-light">治疗目标/原则</td><td>{{ record.treatment_goal }}</td></tr>{% endif %}
+                                    {% if treatment_plan %}
+                                    {% if treatment_plan.appliance %}
+                                    <tr><td class="fw-bold bg-light">矫治器选择</td><td>
+                                        {{ treatment_plan.appliance.types or '-' }}{% if treatment_plan.appliance.fixed_types %}（{{ treatment_plan.appliance.fixed_types }}）{% endif %}{% if treatment_plan.appliance.mixed_detail %}，{{ treatment_plan.appliance.mixed_detail }}{% endif %}
+                                    </td></tr>
+                                    {% endif %}
+                                    {% if treatment_plan.extraction %}
+                                    <tr><td class="fw-bold bg-light">是否拔牙</td><td>{{ treatment_plan.extraction.have or '-' }}{% if treatment_plan.extraction.have == '是' %}{% if treatment_plan.extraction.teeth %}（拔牙牙位：{{ treatment_plan.extraction.teeth }}）{% endif %}{% if treatment_plan.extraction.reason %}，拔牙原因：{{ treatment_plan.extraction.reason }}{% endif %}{% endif %}</td></tr>
+                                    {% endif %}
+                                    {% if treatment_plan.auxiliary %}
+                                    <tr><td class="fw-bold bg-light">辅助治疗</td><td>{{ treatment_plan.auxiliary.have or '-' }}{% if treatment_plan.auxiliary.have == '有' %}{% if treatment_plan.auxiliary.detail %}，具体：{{ treatment_plan.auxiliary.detail }}{% endif %}{% if treatment_plan.auxiliary.start or treatment_plan.auxiliary.end %}，治疗时间：{{ treatment_plan.auxiliary.start or '-' }} - {{ treatment_plan.auxiliary.end or '-' }}{% endif %}{% endif %}</td></tr>
+                                    {% endif %}
+                                    {% if treatment_plan.duration %}
+                                    <tr><td class="fw-bold bg-light">治疗周期预估</td><td>{{ treatment_plan.duration.months or '-' }}个月{% if treatment_plan.duration.start or treatment_plan.duration.end %}（{{ treatment_plan.duration.start or '-' }} - {{ treatment_plan.duration.end or '-' }}）{% endif %}</td></tr>
+                                    {% endif %}
+                                    {% endif %}
+                                    {% endif %}
                                 </tbody>
                             </table>
                         </div>
