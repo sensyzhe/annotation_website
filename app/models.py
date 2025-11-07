@@ -137,6 +137,13 @@ class MedicalRecord(db.Model):
     # OCR识别结果（JSON格式，存储所有图片的OCR文本）
     ocr_results = db.Column(db.Text)  # JSON字符串：存储OCR识别结果
     
+    # 大模型自动填充结果（JSON格式，存储自动填充的结构化数据）
+    auto_filled_data = db.Column(db.Text)  # JSON字符串：存储大模型自动填充的数据
+    
+    # 大模型处理状态（用于跟踪处理进度）
+    llm_processing_status = db.Column(db.String(50))  # processing, completed, failed, not_started
+    llm_processing_log = db.Column(db.Text)  # 存储处理过程的日志信息
+    
     # ========== 新增字段：根据新模板重构 ==========
     # 一、基本信息
     hospital_name = db.Column(db.String(200))  # 医院名称
@@ -169,11 +176,38 @@ class MedicalRecord(db.Model):
     # 牙周情况（JSON格式）
     periodontal_condition = db.Column(db.Text)  # JSON格式：存储牙周详细检查
     
+    # 牙周情况详细字段（与 medical_record.html 中的表单字段名一致）
+    dental_calculus = db.Column(db.String(50))  # 牙石：+/++/+++
+    soft_plaque = db.Column(db.String(50))  # 软垢：少量/中量/大量
+    gingival_color = db.Column(db.String(50))  # 牙龈颜色：正常（粉红色）/暗红/鲜红/苍白
+    gingival_color_teeth = db.Column(db.String(100))  # 异常牙位
+    gingival_shape = db.Column(db.String(50))  # 牙龈形态：正常/肿胀/增生/萎缩
+    gingival_shape_teeth = db.Column(db.String(100))  # 萎缩牙位
+    gingival_shape_exposure = db.Column(db.String(50))  # 根面暴露mm
+    gingival_texture = db.Column(db.String(50))  # 牙龈质地：坚韧/松软/脆弱
+    gingival_texture_teeth = db.Column(db.String(100))  # 异常牙位
+    gingival_bleeding = db.Column(db.String(50))  # 出血情况：无出血/点状出血/片状出血
+    gingival_bleeding_teeth = db.Column(db.String(100))  # 出血牙位
+    gingival_bleeding_index = db.Column(db.String(50))  # BI/SBI指数
+    gingival_pus = db.Column(db.String(10))  # 溢脓：有/无
+    gingival_pus_teeth = db.Column(db.String(100))  # 溢脓牙位
+    gingival_pus_nature = db.Column(db.String(50))  # 脓液性质：稀薄/黏稠
+    tooth_mobility = db.Column(db.String(100))  # 牙齿松动：牙位+（I/II/III°）
+    
     # 牙列情况（部分已有字段，新增补充）
     dentition_type = db.Column(db.String(50))  # 牙列类型：恒牙列/混合牙列/乳牙列
     dentition_completeness = db.Column(db.Text)  # 牙列完整性描述
     decayed_teeth = db.Column(db.Text)  # 龋坏牙位
+    # 完整性详细字段
+    unerupted_teeth = db.Column(db.String(100))  # 未萌牙位
+    unerupted_reason = db.Column(db.String(200))  # 萌出受阻原因
+    supernumerary_shape = db.Column(db.String(100))  # 多生牙形态
+    missing_teeth = db.Column(db.String(100))  # 缺失牙位
+    missing_reason = db.Column(db.String(200))  # 缺失原因
+    
     # 牙齿排列（已有upper_crowding, lower_crowding，补充）
+    upper_arrangement = db.Column(db.String(50))  # 上颌排列：整齐/拥挤/间隙
+    lower_arrangement = db.Column(db.String(50))  # 下颌排列：整齐/拥挤/间隙
     upper_spacing = db.Column(db.String(50))  # 上颌间隙
     upper_spacing_mm = db.Column(db.String(50))  # 上颌间隙总量(mm)
     lower_spacing = db.Column(db.String(50))  # 下颌间隙
@@ -186,6 +220,17 @@ class MedicalRecord(db.Model):
     canine_relationship_left = db.Column(db.String(50))  # 左侧尖牙关系：近中/中性/远中
     canine_relationship_right = db.Column(db.String(50))  # 右侧尖牙关系：近中/中性/远中
     occlusal_curve_depth = db.Column(db.String(50))  # 纵HE曲线深度(mm)
+    occlusal_curve_depth_arch = db.Column(db.String(50))  # 纵𬌗曲线（牙弓特征）
+    
+    # 前牙覆盖（已有anterior_overjet，补充）
+    anterior_overjet_type = db.Column(db.String(50))  # 前牙覆盖类型：反颌/深覆盖
+    # 牙弓宽度（已有arch_width，补充）
+    upper_arch_width = db.Column(db.String(50))  # 上牙弓宽度：正常/宽/窄
+    lower_arch_width = db.Column(db.String(50))  # 下牙弓宽度：正常/宽/窄
+    
+    # 错𬌗牙齿（已有部分字段，补充）
+    reverse_scissors_bite = db.Column(db.String(100))  # 反锁𬌗牙位
+    transposition = db.Column(db.String(100))  # 易位或异位牙位
     
     # 六、临床检查 - 口腔外检查（JSON格式存储详细内容）
     facial_examination = db.Column(db.Text)  # JSON格式：存储面部形态、唇齿关系等

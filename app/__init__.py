@@ -4,6 +4,32 @@ from flask_login import LoginManager
 import os
 from datetime import datetime, timedelta
 
+# 加载环境变量文件
+try:
+    from dotenv import load_dotenv
+    # 加载项目根目录下的.env文件
+    basedir = os.path.dirname(os.path.dirname(__file__))
+    env_path = os.path.join(basedir, '.env')
+    if os.path.exists(env_path):
+        load_dotenv(env_path)
+        print(f"[配置] ✅ 已加载环境变量文件: {env_path}")
+        
+        # 显示大模型配置状态
+        llm_provider = os.getenv('LLM_PROVIDER', '')
+        llm_api_key = os.getenv('LLM_API_KEY', '')
+        if llm_provider and llm_api_key and llm_api_key != 'your_api_key_here':
+            llm_model = os.getenv('LLM_MODEL', '默认模型')
+            print(f"[大模型] ✅ 已配置: 提供商={llm_provider}, 模型={llm_model}")
+            print(f"[大模型] ✅ API密钥: {'已设置' if llm_api_key else '未设置'}")
+        else:
+            print(f"[大模型] ⚠️ 未配置大模型API（LLM_PROVIDER或LLM_API_KEY未设置）")
+            print(f"[大模型] 💡 提示: 在.env文件中设置LLM_PROVIDER和LLM_API_KEY以启用自动填充功能")
+    else:
+        print(f"[配置] ⚠️ 未找到.env文件: {env_path}，将使用系统环境变量")
+except ImportError:
+    print("[配置] ⚠️ python-dotenv未安装，将使用系统环境变量")
+    print("[配置] 提示: 运行 'pip install python-dotenv' 以支持.env文件")
+
 db = SQLAlchemy()
 login_manager = LoginManager()
 
@@ -16,11 +42,13 @@ def create_app():
                 template_folder=os.path.join(basedir, 'templates'),
                 static_folder=os.path.join(basedir, 'static'))
     
-    app.config['SECRET_KEY'] = 'your-secret-key-change-this-in-production'
-    app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///medical_annotation.db'
+    # 从环境变量读取配置，如果没有则使用默认值
+    app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'your-secret-key-change-this-in-production')
+    app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('SQLALCHEMY_DATABASE_URI', 'sqlite:///medical_annotation.db')
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     app.config['UPLOAD_FOLDER'] = os.path.join(basedir, 'static', 'uploads')
-    app.config['MAX_CONTENT_LENGTH'] = 200 * 1024 * 1024  # 200MB max file size
+    max_content_length = os.getenv('MAX_CONTENT_LENGTH')
+    app.config['MAX_CONTENT_LENGTH'] = int(max_content_length) if max_content_length else 200 * 1024 * 1024  # 200MB max file size
     
     # 确保上传文件夹存在
     os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
@@ -59,6 +87,18 @@ def create_app():
     
     with app.app_context():
         db.create_all()
+        
+        # 显示大模型配置状态（在worker启动时）
+        llm_provider = os.getenv('LLM_PROVIDER', '')
+        llm_api_key = os.getenv('LLM_API_KEY', '')
+        if llm_provider and llm_api_key and llm_api_key != 'your_api_key_here':
+            llm_model = os.getenv('LLM_MODEL', '默认模型')
+            print(f"[大模型] ✅ 已配置: 提供商={llm_provider}, 模型={llm_model}")
+            print(f"[大模型] ✅ API密钥: 已设置")
+            print(f"[大模型] 💡 自动填充功能已启用")
+        else:
+            print(f"[大模型] ⚠️ 未配置大模型API（LLM_PROVIDER或LLM_API_KEY未设置）")
+            print(f"[大模型] 💡 提示: 在.env文件中设置LLM_PROVIDER和LLM_API_KEY以启用自动填充功能")
         
         # 预加载OCR引擎（避免首次请求延迟）
         # 注意：在多进程环境下（Gunicorn），每个worker会单独初始化一次

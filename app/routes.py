@@ -453,6 +453,102 @@ def create_patient():
                         record.ocr_results = json.dumps(ocr_results, ensure_ascii=False)
                         db.session.commit()
                         print(f"[OCR后台任务] ✅ OCR结果已保存到病历ID: {record_id}, 共{len(ocr_results)}张图片")
+                        
+                        # OCR完成后，自动调用大模型处理
+                        if ocr_results and any(r.get('full_text') for r in ocr_results):
+                            print(f"[OCR后台任务] 🚀 开始调用大模型处理OCR文本...")
+                            
+                            # 更新处理状态
+                            record.llm_processing_status = 'processing'
+                            record.llm_processing_log = '开始调用大模型API...'
+                            db.session.commit()
+                            
+                            try:
+                                from app.llm_utils import parse_ocr_to_medical_record, format_medical_record_data
+                                
+                                # 合并所有图片的OCR文本
+                                all_ocr_text = '\n\n'.join([
+                                    r.get('full_text', '') 
+                                    for r in ocr_results 
+                                    if r.get('full_text')
+                                ])
+                                
+                                if all_ocr_text:
+                                    # 更新日志
+                                    record.llm_processing_log = f'OCR文本已合并（{len(all_ocr_text)}字符），正在调用大模型解析...'
+                                    db.session.commit()
+                                    
+                                    # 调用大模型解析
+                                    parsed_data = parse_ocr_to_medical_record(all_ocr_text)
+                                    
+                                    if parsed_data:
+                                        # 更新日志
+                                        record.llm_processing_log = '大模型解析完成，正在格式化数据...'
+                                        db.session.commit()
+                                        
+                                        # 格式化数据
+                                        formatted_data = format_medical_record_data(parsed_data)
+                                        
+                                        # 更新日志
+                                        record.llm_processing_log = f'数据格式化完成，正在填充到表单（{len(formatted_data)}个字段）...'
+                                        db.session.commit()
+                                        
+                                        # 保存自动填充结果
+                                        record.auto_filled_data = json.dumps(formatted_data, ensure_ascii=False)
+                                        
+                                        # 自动填充到病历字段（只填充空字段）
+                                        updated_fields = []
+                                        for field, value in formatted_data.items():
+                                            if value:
+                                                # 检查字段是否在数据库中
+                                                if hasattr(record, field):
+                                                    current_value = getattr(record, field)
+                                                    if not current_value:  # 只填充空字段
+                                                        # 确保列表和字典类型转换为JSON字符串
+                                                        if isinstance(value, (list, dict)):
+                                                            value = json.dumps(value, ensure_ascii=False)
+                                                        setattr(record, field, value)
+                                                        updated_fields.append(field)
+                                                # 如果字段不在数据库中，但存储在 JSON 中，也需要记录（用于前端填充）
+                                                elif field in ['eo_frontal', 'eo_frontal_detail', 'eo_profile', 'eo_lip', 'eo_lip_mm',
+                                                              'eo_mentolabial', 'eo_mentolabial_fossa', 'eo_lip_teeth_static',
+                                                              'eo_lip_teeth_static_mm', 'eo_lip_teeth_dynamic', 'eo_lip_teeth_dynamic_mm',
+                                                              'tmj_tenderness', 'tmj_tenderness_site', 'tmj_tenderness_degree',
+                                                              'tmj_mouth_open', 'tmj_mouth_type', 'tmj_mouth_side', 'tmj_mouth_distance',
+                                                              'tmj_click', 'tmj_click_side', 'tmj_click_time', 'tmj_click_nature']:
+                                                    # 这些字段存储在 facial_examination JSON 中，记录用于前端填充
+                                                    updated_fields.append(field)
+                                        
+                                        # 更新状态
+                                        record.llm_processing_status = 'completed'
+                                        record.llm_processing_log = f'✅ 自动填充完成，已填充 {len(updated_fields)} 个字段: {", ".join(updated_fields)}'
+                                        
+                                        db.session.commit()
+                                        print(f"[OCR后台任务] ✅ 大模型自动填充完成，已填充 {len(updated_fields)} 个字段: {', '.join(updated_fields)}")
+                                    else:
+                                        record.llm_processing_status = 'failed'
+                                        record.llm_processing_log = '❌ 大模型解析失败，未生成自动填充数据'
+                                        db.session.commit()
+                                        print(f"[OCR后台任务] ⚠️ 大模型解析失败，未生成自动填充数据")
+                                else:
+                                    record.llm_processing_status = 'failed'
+                                    record.llm_processing_log = '❌ OCR文本为空，跳过大模型处理'
+                                    db.session.commit()
+                                    print(f"[OCR后台任务] ⚠️ OCR文本为空，跳过大模型处理")
+                            except Exception as llm_error:
+                                record.llm_processing_status = 'failed'
+                                record.llm_processing_log = f'❌ 大模型处理失败: {type(llm_error).__name__}: {str(llm_error)[:200]}'
+                                db.session.commit()
+                                print(f"[OCR后台任务] ⚠️ 大模型处理失败: {type(llm_error).__name__}: {llm_error}")
+                                import traceback
+                                print(f"[OCR后台任务] 大模型错误堆栈:\n{traceback.format_exc()}")
+                                # 大模型处理失败不影响OCR结果保存
+                                db.session.rollback()
+                                # 重新保存OCR结果（因为rollback了）
+                                record.ocr_results = json.dumps(ocr_results, ensure_ascii=False)
+                                record.llm_processing_status = 'failed'
+                                record.llm_processing_log = f'❌ 处理失败: {type(llm_error).__name__}'
+                                db.session.commit()
                     except Exception as save_error:
                         db.session.rollback()
                         print(f"[OCR后台任务] ❌ 保存OCR结果失败: {save_error}")
@@ -542,12 +638,131 @@ def get_ocr_results(patient_id):
             print(f"[OCR] 解析OCR结果失败: {e}")
             return jsonify({'success': False, 'message': 'OCR结果解析失败'}), 500
     
+    # 解析自动填充数据（如果有）
+    auto_filled_data = {}
+    if medical_record.auto_filled_data:
+        try:
+            auto_filled_data = json.loads(medical_record.auto_filled_data)
+        except Exception as e:
+            print(f"[OCR] 解析自动填充数据失败: {e}")
+    
+    # 判断处理状态（使用llm_processing_status字段）
+    status = 'completed'
+    if not medical_record.ocr_results and medical_record.created_at:
+        status = 'ocr_processing'  # OCR处理中
+    elif medical_record.ocr_results:
+        # 使用llm_processing_status字段判断大模型状态
+        llm_status = medical_record.llm_processing_status or 'not_started'
+        if llm_status == 'processing':
+            status = 'llm_processing'  # 大模型处理中
+        elif llm_status == 'failed':
+            status = 'llm_failed'  # 大模型处理失败
+        elif llm_status == 'completed' or medical_record.auto_filled_data:
+            status = 'completed'  # 已完成
+        elif llm_status == 'not_started':
+            # 检查是否有OCR文本，如果有但还没开始处理，可能是刚完成OCR
+            ocr_results_list = []
+            if medical_record.ocr_results:
+                try:
+                    ocr_results_list = json.loads(medical_record.ocr_results)
+                except:
+                    pass
+            has_ocr_text = any(r.get('full_text') for r in ocr_results_list if isinstance(r, dict))
+            if has_ocr_text:
+                # 检查OCR结果是否刚完成（最近2分钟内），可能大模型还没开始处理
+                from datetime import datetime, timedelta
+                if medical_record.created_at:
+                    time_since_created = datetime.utcnow() - medical_record.created_at
+                    if time_since_created < timedelta(minutes=2):
+                        status = 'llm_processing'  # 可能刚完成OCR，大模型即将开始
+                    else:
+                        status = 'llm_failed'  # 超过2分钟还没开始处理，可能失败
+    
     return jsonify({
         'success': True,
         'ocr_results': ocr_results,
         'has_ocr': len(ocr_results) > 0,
-        'status': 'processing' if not medical_record.ocr_results and medical_record.created_at else 'completed'
+        'auto_filled_data': auto_filled_data,
+        'has_auto_filled': len(auto_filled_data) > 0,
+        'status': status,  # 'ocr_processing', 'llm_processing', 'completed', 'llm_failed'
+        'llm_status': medical_record.llm_processing_status or 'not_started',  # 大模型处理状态
+        'llm_log': medical_record.llm_processing_log or ''  # 大模型处理日志
     })
+
+@main.route('/patient/<int:patient_id>/medical_record/auto_fill', methods=['POST'])
+@login_required
+def auto_fill_medical_record(patient_id):
+    """使用大模型自动填充病历表单"""
+    if not require_annotator():
+        return jsonify({'success': False, 'message': '仅标注人或管理员可使用自动填充'}), 403
+    
+    patient = Patient.query.get_or_404(patient_id)
+    if not patient.medical_record:
+        return jsonify({'success': False, 'message': '该病人没有病历图片'}), 404
+    
+    medical_record = patient.medical_record
+    
+    # 检查是否有自动填充数据
+    if not medical_record.auto_filled_data:
+        # 如果没有，尝试从OCR结果生成
+        if not medical_record.ocr_results:
+            return jsonify({'success': False, 'message': '暂无OCR结果，无法自动填充'}), 400
+        
+        try:
+            from app.llm_utils import parse_ocr_to_medical_record, format_medical_record_data
+            
+            ocr_results = json.loads(medical_record.ocr_results)
+            all_ocr_text = '\n\n'.join([
+                r.get('full_text', '') 
+                for r in ocr_results 
+                if r.get('full_text')
+            ])
+            
+            if not all_ocr_text:
+                return jsonify({'success': False, 'message': 'OCR文本为空，无法自动填充'}), 400
+            
+            # 调用大模型解析
+            parsed_data = parse_ocr_to_medical_record(all_ocr_text)
+            if not parsed_data:
+                return jsonify({'success': False, 'message': '大模型解析失败'}), 500
+            
+            # 格式化数据
+            formatted_data = format_medical_record_data(parsed_data)
+            medical_record.auto_filled_data = json.dumps(formatted_data, ensure_ascii=False)
+            db.session.commit()
+        except Exception as e:
+            print(f"[自动填充] ❌ 生成自动填充数据失败: {e}")
+            import traceback
+            print(f"[自动填充] 错误堆栈:\n{traceback.format_exc()}")
+            return jsonify({'success': False, 'message': f'生成自动填充数据失败: {str(e)}'}), 500
+    
+    # 解析自动填充数据
+    try:
+        auto_filled_data = json.loads(medical_record.auto_filled_data)
+    except Exception as e:
+        return jsonify({'success': False, 'message': '自动填充数据解析失败'}), 500
+    
+    # 将自动填充数据应用到病历字段（只填充空字段）
+    updated_fields = []
+    for field, value in auto_filled_data.items():
+        if value and hasattr(medical_record, field):
+            current_value = getattr(medical_record, field)
+            if not current_value:  # 只填充空字段
+                setattr(medical_record, field, value)
+                updated_fields.append(field)
+    
+    try:
+        db.session.commit()
+        return jsonify({
+            'success': True,
+            'message': f'自动填充成功，已填充 {len(updated_fields)} 个字段',
+            'updated_fields': updated_fields,
+            'auto_filled_data': auto_filled_data
+        })
+    except Exception as e:
+        db.session.rollback()
+        print(f"[自动填充] ❌ 保存失败: {e}")
+        return jsonify({'success': False, 'message': f'保存失败: {str(e)}'}), 500
 
 @main.route('/patient/<int:patient_id>/medical_record/save', methods=['POST'])
 @login_required
@@ -1153,7 +1368,10 @@ def generate_csv_report(patients):
     return output.getvalue()
 
 def generate_json_report(patients):
-    """生成JSON报告"""
+    """生成JSON报告 - 自动化导出所有字段"""
+    from sqlalchemy import inspect
+    from app.models import MedicalRecord, OralImage
+    
     data = []
     for patient in patients:
         patient_data = {
@@ -1166,102 +1384,63 @@ def generate_json_report(patients):
         
         if patient.medical_record:
             medical = patient.medical_record
-            # 只导出实际存在的字段
-            patient_data['medical_record'] = {
-                # 口腔一般情况
-                'oral_hygiene': medical.oral_hygiene,
-                'periodontal': medical.periodontal,
-                'dental_caries': medical.dental_caries,
-                'retained_deciduous_teeth': medical.retained_deciduous_teeth,
-                'early_lost_teeth': medical.early_lost_teeth,
-                # 𬌗类型
-                'occlusion_type': medical.occlusion_type,
-                # 磨牙关系
-                'molar_relationship': medical.molar_relationship,
-                # 前牙覆𬌗
-                'anterior_overbite': medical.anterior_overbite,
-                'gingival_bite': medical.gingival_bite,
-                # 前牙覆盖
-                'anterior_overjet': medical.anterior_overjet,
-                'anterior_overjet_mm': medical.anterior_overjet_mm,
-                # 前牙开𬌗
-                'anterior_open_bite': medical.anterior_open_bite,
-                'anterior_open_bite_mm': medical.anterior_open_bite_mm,
-                # 牙列拥挤
-                'upper_crowding': medical.upper_crowding,
-                'upper_crowding_mm': medical.upper_crowding_mm,
-                'lower_crowding': medical.lower_crowding,
-                'lower_crowding_mm': medical.lower_crowding_mm,
-                # 牙弓特征
-                'arch_width': medical.arch_width,
-                'occlusal_curve': medical.occlusal_curve,
-                # 错𬌗牙齿
-                'crossbite': medical.crossbite,
-                'labial_buccal': medical.labial_buccal,
-                'lingual_palatal': medical.lingual_palatal,
-                'infraposition': medical.infraposition,
-                'supraposition': medical.supraposition,
-                'mandibular_retrusion': medical.mandibular_retrusion,
-                'open_bite': medical.open_bite,
-                'crowding': medical.crowding,
-                'scissors_bite': medical.scissors_bite,
-                'rotation': medical.rotation,
-                'inversion': medical.inversion,
-                'eversion': medical.eversion,
-                'supernumerary_teeth': medical.supernumerary_teeth,
-                'congenital_missing': medical.congenital_missing,
-                'hypoplasia': medical.hypoplasia,
-                # 中线
-                'upper_midline': medical.upper_midline,
-                'upper_midline_mm': medical.upper_midline_mm,
-                'lower_midline': medical.lower_midline,
-                'lower_midline_mm': medical.lower_midline_mm,
-                # 其他
-                'other_notes': medical.other_notes,
-                # 颌体
-                'maxilla': medical.maxilla,
-                'mandible': medical.mandible,
-                # 齿槽座
-                'upper_alveolar': medical.upper_alveolar,
-                'lower_alveolar': medical.lower_alveolar,
-                # 面部
-                'facial_symmetry': medical.facial_symmetry,
-                'facial_symmetry_mm': medical.facial_symmetry_mm,
-                'middle_third': medical.middle_third,
-                'lower_third': medical.lower_third,
-                'nasolabial_fold': medical.nasolabial_fold,
-                'lip_incompetence': medical.lip_incompetence,
-                'buccal_fossa': medical.buccal_fossa,
-                # 关节检查
-                'joint_examination': medical.joint_examination,
-                # OCR结果
-                'ocr_results': medical.ocr_results,
-                # 审核信息
-                'is_completed': medical.is_completed,
-                'review_status': medical.review_status,
-                'review_notes': medical.review_notes,
-                'reviewed_at': medical.reviewed_at.isoformat() if medical.reviewed_at else None,
-                'annotator': medical.annotator.username if medical.annotator else None,
-                'reviewer': medical.reviewer.username if medical.reviewer else None
-            }
+            # 自动化导出所有字段
+            medical_data = {}
+            
+            # 使用SQLAlchemy的inspect获取所有列
+            mapper = inspect(MedicalRecord)
+            for column in mapper.columns:
+                column_name = column.key
+                value = getattr(medical, column_name, None)
+                
+                # 处理日期时间类型
+                if hasattr(value, 'isoformat'):
+                    value = value.isoformat()
+                
+                # 跳过关系字段（这些字段需要特殊处理）
+                if column_name in ['id', 'patient_id', 'annotator_id', 'reviewer_id']:
+                    continue
+                
+                medical_data[column_name] = value
+            
+            # 处理关系字段（annotator, reviewer）
+            medical_data['annotator'] = medical.annotator.username if medical.annotator else None
+            medical_data['reviewer'] = medical.reviewer.username if medical.reviewer else None
+            
+            patient_data['medical_record'] = medical_data
         
         for oral_image in patient.oral_images:
-            oral_data = {
-                'image_id': oral_image.id,
-                'image_path': oral_image.image_path,
-                'annotator': oral_image.annotator.username if oral_image.annotator else None,
-                'is_completed': oral_image.is_completed,
-                'review_status': oral_image.review_status,
-                'review_notes': oral_image.review_notes,
-                'reviewed_at': oral_image.reviewed_at.isoformat() if oral_image.reviewed_at else None,
-                'reviewer': oral_image.reviewer.username if oral_image.reviewer else None,
-                'annotations': [{
-                    'lesion_type': ann.lesion_type,
-                    'color': ann.color,
-                    'points': json.loads(ann.points),  # 点序列数组
-                    'notes': ann.notes
-                } for ann in oral_image.annotations]
-            }
+            # 自动化导出所有字段
+            oral_data = {}
+            
+            # 使用SQLAlchemy的inspect获取所有列
+            mapper = inspect(OralImage)
+            for column in mapper.columns:
+                column_name = column.key
+                value = getattr(oral_image, column_name, None)
+                
+                # 处理日期时间类型
+                if hasattr(value, 'isoformat'):
+                    value = value.isoformat()
+                
+                # 跳过关系字段（这些字段需要特殊处理）
+                if column_name in ['id', 'patient_id', 'annotator_id', 'reviewer_id']:
+                    continue
+                
+                oral_data[column_name] = value
+            
+            # 处理关系字段（annotator, reviewer）
+            oral_data['annotator'] = oral_image.annotator.username if oral_image.annotator else None
+            oral_data['reviewer'] = oral_image.reviewer.username if oral_image.reviewer else None
+            
+            # 处理标注信息
+            oral_data['annotations'] = [{
+                'lesion_type': ann.lesion_type,
+                'color': ann.color,
+                'points': json.loads(ann.points),  # 点序列数组
+                'notes': ann.notes
+            } for ann in oral_image.annotations]
+            
             patient_data['oral_images'].append(oral_data)
         
         data.append(patient_data)

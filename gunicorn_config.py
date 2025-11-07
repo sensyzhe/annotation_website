@@ -26,6 +26,10 @@ accesslog = "/home/shenshizhe25/medical_recognition/website/logs/gunicorn_access
 errorlog = "/home/shenshizhe25/medical_recognition/website/logs/gunicorn_error.log"
 loglevel = "info"
 
+# 确保print输出到错误日志
+import sys
+sys.stdout = sys.stderr  # 将stdout重定向到stderr，这样print会输出到errorlog
+
 # 进程名称
 proc_name = "medical_annotation"
 

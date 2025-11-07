@@ -1579,7 +1579,7 @@
                                 </div>
                             </div>
                         </div>
-                                        
+                        
                                     </div>
                                 </div>
                             </div>
@@ -1843,9 +1843,10 @@
                                         <div class="card mb-3">
                                             <div class="card-header bg-light"><strong>1. X线检查</strong></div>
                                             <div class="card-body">
-                        <div class="mb-3">
+                                                <div class="mb-3">
                                                     <label class="form-label">头颅侧位片</label>
-                                                    <input type="text" class="form-control" name="ax_ceph_date" placeholder="日期：__年__月__日">
+                                                    <input type="text" class="form-control mb-2" name="ax_ceph_date" placeholder="日期：__年__月__日">
+                                                    <textarea class="form-control" name="ax_ceph_note" rows="2" placeholder="结果："></textarea>
                                                     <small class="text-muted">（接系统）</small>
                                                 </div>
                                                 <div class="mb-3">
@@ -1960,7 +1961,7 @@
                                 </h2>
                                 <div id="collapseTreatment" class="accordion-collapse collapse" data-bs-parent="#recordAccordion">
                                     <div class="accordion-body">
-                                        <div class="mb-3">
+                        <div class="mb-3">
                                             <label class="form-label">1. 治疗目标/原则</label>
                                             <textarea class="form-control" name="treatment_goal" rows="3" placeholder="如：排齐牙列，调整咬合关系，改善面部美观与功能，维护牙周健康，内收切牙改善突度">{{ record.treatment_goal or '' }}</textarea>
                                         </div>
@@ -2197,14 +2198,66 @@ function loadOCRResults() {
             ocrLoading.style.display = 'none';
             ocrContent.style.display = 'block';
             
-            if (data.success && data.has_ocr) {
-                displayOCRResults(data.ocr_results);
-            } else if (data.status === 'processing') {
+            if (data.status === 'ocr_processing') {
                 ocrContent.innerHTML = `
                     <div class="alert alert-info">
-                        <i class="bi bi-hourglass-split"></i> OCR识别正在进行中，请稍候刷新页面查看结果
+                        <div class="d-flex align-items-center">
+                            <div class="spinner-border spinner-border-sm me-2" role="status"></div>
+                            <div>
+                                <strong><i class="bi bi-hourglass-split"></i> OCR识别正在进行中...</strong>
+                                <div class="small mt-1">正在识别病历图片中的文字，请稍候</div>
+                            </div>
+                        </div>
                     </div>
                 `;
+            } else if (data.status === 'llm_processing') {
+                // 如果有OCR结果，先显示OCR结果，然后显示大模型处理状态
+                if (data.has_ocr && data.ocr_results && data.ocr_results.length > 0) {
+                    displayOCRResults(data.ocr_results);
+                    // 在大模型处理时，在OCR结果下方显示处理状态
+                    const ocrContent = document.getElementById('ocrContent');
+                    let logHtml = '';
+                    if (data.llm_log) {
+                        logHtml = `<div class="small mt-2 text-muted"><i class="bi bi-info-circle"></i> ${data.llm_log}</div>`;
+                    }
+                    ocrContent.innerHTML += `
+                        <div class="alert alert-warning mt-3">
+                            <div class="d-flex align-items-center">
+                                <div class="spinner-border spinner-border-sm text-warning me-2" role="status"></div>
+                                <div class="flex-grow-1">
+                                    <strong><i class="bi bi-magic"></i> 大模型正在处理中...</strong>
+                                    <div class="small mt-1">OCR识别已完成，正在使用大模型解析并填充病历信息，请稍候</div>
+                                    ${logHtml}
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    displayLLMProcessingStatus(data.llm_log || '');
+                }
+            } else if (data.success && data.has_ocr) {
+                displayOCRResults(data.ocr_results);
+                
+                // 显示自动填充按钮和数据
+                if (data.has_auto_filled && data.auto_filled_data) {
+                    displayAutoFilledData(data.auto_filled_data);
+                    // 自动填充到表单（只填充空字段）
+                    fillFormFromAutoFilledData(data.auto_filled_data);
+                } else if (data.status === 'llm_failed') {
+                    // 大模型处理失败或未配置
+                    const ocrContent = document.getElementById('ocrContent');
+                    let logHtml = '';
+                    if (data.llm_log) {
+                        logHtml = `<div class="small mt-2 text-danger"><i class="bi bi-exclamation-triangle"></i> ${data.llm_log}</div>`;
+                    }
+                    ocrContent.innerHTML += `
+                        <div class="alert alert-warning mt-3">
+                            <i class="bi bi-exclamation-triangle"></i> 大模型处理失败或未配置
+                            <div class="small mt-1">OCR识别已完成，但自动填充功能未启用。请检查大模型API配置。</div>
+                            ${logHtml}
+                        </div>
+                    `;
+                }
             } else {
                 ocrContent.innerHTML = `
                     <div class="alert alert-warning">
@@ -2270,6 +2323,1009 @@ function displayOCRResults(ocrResults) {
     ocrContent.innerHTML = html;
 }
 
+// 显示自动填充数据
+function displayAutoFilledData(autoFilledData) {
+    // 查找或创建自动填充卡片
+    let autoFillCard = document.getElementById('autoFillCard');
+    if (!autoFillCard) {
+        const ocrCard = document.getElementById('ocrResultCard');
+        autoFillCard = document.createElement('div');
+        autoFillCard.id = 'autoFillCard';
+        autoFillCard.className = 'card mb-3 border-success';
+        autoFillCard.innerHTML = `
+            <div class="card-header bg-success text-white">
+                <div class="d-flex justify-content-between align-items-center">
+                    <span><i class="bi bi-magic"></i> 大模型自动填充结果</span>
+                    <button class="btn btn-sm btn-light" onclick="applyAutoFill()">
+                        <i class="bi bi-check-circle"></i> 应用到表单
+                    </button>
+                </div>
+            </div>
+            <div class="card-body" id="autoFillContent"></div>
+        `;
+        ocrCard.parentNode.insertBefore(autoFillCard, ocrCard.nextSibling);
+    }
+    
+    const autoFillContent = document.getElementById('autoFillContent');
+    let html = '<div class="row">';
+    
+    // 基本信息
+    if (autoFilledData.hospital_name) html += `<div class="col-md-6 mb-2"><strong>医院名称：</strong> ${autoFilledData.hospital_name}</div>`;
+    if (autoFilledData.patient_name) html += `<div class="col-md-6 mb-2"><strong>患者姓名：</strong> ${autoFilledData.patient_name}</div>`;
+    if (autoFilledData.gender) html += `<div class="col-md-6 mb-2"><strong>性别：</strong> ${autoFilledData.gender}</div>`;
+    if (autoFilledData.age) html += `<div class="col-md-6 mb-2"><strong>年龄：</strong> ${autoFilledData.age}</div>`;
+    if (autoFilledData.phone) html += `<div class="col-md-6 mb-2"><strong>联系电话：</strong> ${autoFilledData.phone}</div>`;
+    
+    // 主诉
+    if (autoFilledData.chief_complaint) {
+        html += '<div class="col-12 mb-2"><strong>主诉：</strong><p class="mb-0">' + autoFilledData.chief_complaint + '</p></div>';
+    }
+    
+    // 诊断
+    if (autoFilledData.primary_diagnosis) {
+        html += '<div class="col-12 mb-2"><strong>主要诊断：</strong><p class="mb-0">' + autoFilledData.primary_diagnosis + '</p></div>';
+    }
+    
+    html += '</div>';
+    html += '<div class="alert alert-info mt-2 mb-0 small">';
+    html += '<i class="bi bi-info-circle"></i> 点击"应用到表单"按钮，将自动填充的数据应用到病历表单中（只填充空字段）';
+    html += '</div>';
+    
+    autoFillContent.innerHTML = html;
+    autoFillCard.style.display = 'block';
+}
+
+// 显示大模型处理状态
+function displayLLMProcessingStatus(llmLog = '') {
+    const ocrContent = document.getElementById('ocrContent');
+    let logHtml = '';
+    if (llmLog) {
+        logHtml = `<div class="small mt-2 text-muted"><i class="bi bi-info-circle"></i> ${llmLog}</div>`;
+    }
+    ocrContent.innerHTML = `
+        <div class="alert alert-warning">
+            <div class="d-flex align-items-center">
+                <div class="spinner-border spinner-border-sm text-warning me-2" role="status"></div>
+                <div class="flex-grow-1">
+                    <strong><i class="bi bi-magic"></i> 大模型正在处理中...</strong>
+                    <div class="small mt-1">OCR识别已完成，正在使用大模型解析并填充病历信息，请稍候</div>
+                    ${logHtml}
+                </div>
+            </div>
+        </div>
+        <div class="alert alert-info mt-2 mb-0 small">
+            <i class="bi bi-info-circle"></i> 处理完成后，病历表单将自动填充相关信息
+        </div>
+    `;
+}
+
+// 应用自动填充到表单
+function applyAutoFill() {
+    const patientId = {{ patient.id }};
+    
+    if (!confirm('确定要将自动填充的数据应用到表单吗？只会填充空字段，已有数据不会被覆盖。')) {
+        return;
+    }
+    
+    fetch(`/annotation/patient/${patientId}/medical_record/auto_fill`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            // 从 auto_filled_data 中提取字段并填充到表单
+            if (data.auto_filled_data) {
+                fillFormFromAutoFilledData(data.auto_filled_data);
+            }
+            alert('自动填充成功！已填充 ' + data.updated_fields.length + ' 个字段。页面将刷新以显示更新后的数据。');
+            location.reload();
+        } else {
+            alert('自动填充失败：' + data.message);
+        }
+    })
+    .catch(error => {
+        console.error('自动填充失败:', error);
+        alert('自动填充失败，请稍后重试');
+    });
+}
+
+// 从自动填充数据中提取字段并填充到表单
+function fillFormFromAutoFilledData(autoFilledData) {
+    if (!autoFilledData) {
+        console.warn('fillFormFromAutoFilledData: autoFilledData 为空');
+        return;
+    }
+    
+    console.log('fillFormFromAutoFilledData: 开始填充表单', autoFilledData);
+    
+    // 填充口腔外检查字段（从 facial_examination JSON 中提取）
+    if (autoFilledData.facial_examination) {
+        try {
+            const fe = typeof autoFilledData.facial_examination === 'string' 
+                ? JSON.parse(autoFilledData.facial_examination) 
+                : autoFilledData.facial_examination;
+            
+            // frontal
+            if (fe.frontal) {
+                if (fe.frontal.eo_frontal) {
+                    $(`input[name="eo_frontal"][value="${fe.frontal.eo_frontal}"]`).prop('checked', true);
+                }
+                if (fe.frontal.eo_frontal_detail) {
+                    $('input[name="eo_frontal_detail"]').val(fe.frontal.eo_frontal_detail);
+                }
+            }
+            
+            // proportion
+            if (fe.proportion) {
+                if (fe.proportion.middle_third) {
+                    $('select[name="middle_third"]').val(fe.proportion.middle_third);
+                }
+                if (fe.proportion.lower_third) {
+                    $('select[name="lower_third"]').val(fe.proportion.lower_third);
+                }
+            }
+            
+            // profile
+            if (fe.eo_profile) {
+                $('select[name="eo_profile"]').val(fe.eo_profile);
+            }
+            
+            // lip
+            if (fe.lip) {
+                if (fe.lip.eo_lip) {
+                    $('select[name="eo_lip"]').val(fe.lip.eo_lip);
+                }
+                if (fe.lip.eo_lip_mm) {
+                    $('input[name="eo_lip_mm"]').val(fe.lip.eo_lip_mm);
+                }
+            }
+            
+            // mentolabial
+            if (fe.mentolabial) {
+                if (fe.mentolabial.eo_mentolabial) {
+                    $('select[name="eo_mentolabial"]').val(fe.mentolabial.eo_mentolabial);
+                }
+                if (fe.mentolabial.eo_mentolabial_fossa) {
+                    $('select[name="eo_mentolabial_fossa"]').val(fe.mentolabial.eo_mentolabial_fossa);
+                }
+            }
+            
+            // lip_teeth
+            if (fe.lip_teeth) {
+                if (fe.lip_teeth.eo_lip_teeth_static) {
+                    $('select[name="eo_lip_teeth_static"]').val(fe.lip_teeth.eo_lip_teeth_static);
+                }
+                if (fe.lip_teeth.eo_lip_teeth_static_mm) {
+                    $('input[name="eo_lip_teeth_static_mm"]').val(fe.lip_teeth.eo_lip_teeth_static_mm);
+                }
+                if (fe.lip_teeth.eo_lip_teeth_dynamic) {
+                    $('select[name="eo_lip_teeth_dynamic"]').val(fe.lip_teeth.eo_lip_teeth_dynamic);
+                }
+                if (fe.lip_teeth.eo_lip_teeth_dynamic_mm) {
+                    $('input[name="eo_lip_teeth_dynamic_mm"]').val(fe.lip_teeth.eo_lip_teeth_dynamic_mm);
+                }
+            }
+            
+            // tmj
+            if (fe.tmj) {
+                if (fe.tmj.tenderness) {
+                    if (fe.tmj.tenderness.tmj_tenderness) {
+                        $(`input[name="tmj_tenderness"][value="${fe.tmj.tenderness.tmj_tenderness}"]`).prop('checked', true);
+                    }
+                    if (fe.tmj.tenderness.tmj_tenderness_site) {
+                        $('select[name="tmj_tenderness_site"]').val(fe.tmj.tenderness.tmj_tenderness_site);
+                    }
+                    if (fe.tmj.tenderness.tmj_tenderness_degree) {
+                        $('select[name="tmj_tenderness_degree"]').val(fe.tmj.tenderness.tmj_tenderness_degree);
+                    }
+                }
+                if (fe.tmj.tmj_mouth_open) {
+                    $('input[name="tmj_mouth_open"]').val(fe.tmj.tmj_mouth_open);
+                }
+                if (fe.tmj.tmj_mouth_type) {
+                    $(`input[name="tmj_mouth_type"][value="${fe.tmj.tmj_mouth_type}"]`).prop('checked', true);
+                }
+                if (fe.tmj.tmj_mouth_side) {
+                    $('select[name="tmj_mouth_side"]').val(fe.tmj.tmj_mouth_side);
+                }
+                if (fe.tmj.tmj_mouth_distance) {
+                    $('input[name="tmj_mouth_distance"]').val(fe.tmj.tmj_mouth_distance);
+                }
+                if (fe.tmj.click) {
+                    if (fe.tmj.click.tmj_click) {
+                        $(`input[name="tmj_click"][value="${fe.tmj.click.tmj_click}"]`).prop('checked', true);
+                    }
+                    if (fe.tmj.click.tmj_click_side) {
+                        $('select[name="tmj_click_side"]').val(fe.tmj.click.tmj_click_side);
+                    }
+                    if (fe.tmj.click.tmj_click_time) {
+                        $('select[name="tmj_click_time"]').val(fe.tmj.click.tmj_click_time);
+                    }
+                    if (fe.tmj.click.tmj_click_nature) {
+                        $('select[name="tmj_click_nature"]').val(fe.tmj.click.tmj_click_nature);
+                    }
+                }
+            }
+        } catch (e) {
+            console.error('解析 facial_examination JSON 失败:', e);
+        }
+    }
+    
+    // 填充治疗方案字段（从 treatment_plan JSON 中提取）
+    if (autoFilledData.treatment_plan) {
+        try {
+            const tp = typeof autoFilledData.treatment_plan === 'string' 
+                ? JSON.parse(autoFilledData.treatment_plan) 
+                : autoFilledData.treatment_plan;
+            
+            // goal
+            if (tp.goal) {
+                $('textarea[name="treatment_goal"]').val(tp.goal);
+            }
+            
+            // appliance
+            if (tp.appliance) {
+                if (tp.appliance.types) {
+                    // types 可能是字符串（逗号分隔）或数组
+                    const types = typeof tp.appliance.types === 'string' 
+                        ? tp.appliance.types.split(/[,，;；]/).map(s => s.trim())
+                        : (Array.isArray(tp.appliance.types) ? tp.appliance.types : [tp.appliance.types]);
+                    types.forEach(type => {
+                        if (type) {
+                            $(`input[name="treatment_appliance"][value="${type}"]`).prop('checked', true);
+                            // 如果选中某个矫治器，显示对应的详细信息区域
+                            if (type === '固定矫治器') {
+                                $('#appliance_fixed_details').show();
+                            } else if (type === '隐形矫治器') {
+                                $('#appliance_invisible_details').show();
+                            } else if (type === '混合矫治') {
+                                $('#appliance_mixed_details').show();
+                            }
+                        }
+                    });
+                }
+                if (tp.appliance.fixed_types) {
+                    $('#appliance_fixed_details').show();
+                    const fixedTypes = typeof tp.appliance.fixed_types === 'string' 
+                        ? tp.appliance.fixed_types.split(/[,，;；]/).map(s => s.trim())
+                        : (Array.isArray(tp.appliance.fixed_types) ? tp.appliance.fixed_types : [tp.appliance.fixed_types]);
+                    fixedTypes.forEach(type => {
+                        if (type) {
+                            $(`input[name="treatment_appliance_type"][value="${type}"]`).prop('checked', true);
+                        }
+                    });
+                }
+                if (tp.appliance.mixed_detail) {
+                    $('#appliance_mixed_details').show();
+                    $('input[name="treatment_appliance_mixed_detail"]').val(tp.appliance.mixed_detail);
+                }
+            }
+            
+            // extraction
+            if (tp.extraction) {
+                if (tp.extraction.have) {
+                    // HTML 表单使用 "是/否"，prompt 中也使用 "是/否"
+                    const haveValue = tp.extraction.have === '是' || tp.extraction.have === '有' ? '是' : '否';
+                    $(`input[name="treatment_extraction"][value="${haveValue}"]`).prop('checked', true);
+                    // 如果选中"是"，显示详细信息区域
+                    if (haveValue === '是') {
+                        $('#extraction_details').show().find('input').prop('disabled', false);
+                    }
+                }
+                if (tp.extraction.teeth || tp.extraction.reason) {
+                    $('#extraction_details').show().find('input').prop('disabled', false);
+                    if (tp.extraction.teeth) {
+                        $('input[name="treatment_extraction_teeth"]').val(tp.extraction.teeth);
+                    }
+                    if (tp.extraction.reason) {
+                        $('input[name="treatment_extraction_reason"]').val(tp.extraction.reason);
+                    }
+                }
+            }
+            
+            // auxiliary
+            if (tp.auxiliary) {
+                if (tp.auxiliary.have) {
+                    $(`input[name="treatment_auxiliary"][value="${tp.auxiliary.have}"]`).prop('checked', true);
+                    // 如果选中"有"，显示详细信息区域
+                    if (tp.auxiliary.have === '有') {
+                        $('#auxiliary_details').show().find('input, textarea').prop('disabled', false);
+                    }
+                }
+                if (tp.auxiliary.detail || tp.auxiliary.start || tp.auxiliary.end) {
+                    $('#auxiliary_details').show().find('input, textarea').prop('disabled', false);
+                    if (tp.auxiliary.detail) {
+                        $('textarea[name="treatment_auxiliary_detail"]').val(tp.auxiliary.detail);
+                    }
+                    if (tp.auxiliary.start) {
+                        $('input[name="treatment_auxiliary_start"]').val(tp.auxiliary.start);
+                    }
+                    if (tp.auxiliary.end) {
+                        $('input[name="treatment_auxiliary_end"]').val(tp.auxiliary.end);
+                    }
+                }
+            }
+            
+            // duration
+            if (tp.duration) {
+                if (tp.duration.months) {
+                    $('input[name="treatment_duration_months"]').val(tp.duration.months);
+                }
+                if (tp.duration.start) {
+                    $('input[name="treatment_duration_start"]').val(tp.duration.start);
+                }
+                if (tp.duration.end) {
+                    $('input[name="treatment_duration_end"]').val(tp.duration.end);
+                }
+            }
+        } catch (e) {
+            console.error('解析 treatment_plan JSON 失败:', e);
+        }
+    }
+    
+    // 填充现病史字段（从 present_illness JSON 中提取）
+    if (autoFilledData.present_illness) {
+        try {
+            const pi = typeof autoFilledData.present_illness === 'string' 
+                ? JSON.parse(autoFilledData.present_illness) 
+                : autoFilledData.present_illness;
+            
+            console.log('fillFormFromAutoFilledData: 解析 present_illness', pi);
+            
+            if (pi.onset_time) {
+                $('input[name="pi_onset_time"]').val(pi.onset_time);
+            }
+            if (pi.initial_manifestation) {
+                $('input[name="pi_initial_manifestation"]').val(pi.initial_manifestation);
+            }
+            if (pi.progress) {
+                $(`input[name="pi_progress"][value="${pi.progress}"]`).prop('checked', true);
+            }
+            if (pi.progress_detail) {
+                $('input[name="pi_progress_detail"]').val(pi.progress_detail);
+            }
+            if (pi.treatment) {
+                if (pi.treatment.time) {
+                    $('input[name="pi_treat_time"]').val(pi.treatment.time);
+                }
+                if (pi.treatment.method) {
+                    $('input[name="pi_treat_method"]').val(pi.treatment.method);
+                }
+                if (pi.treatment.effect) {
+                    $('input[name="pi_treat_effect"]').val(pi.treatment.effect);
+                }
+            }
+            if (pi.concomitant) {
+                if (pi.concomitant.have) {
+                    $(`input[name="pi_concomitant"][value="${pi.concomitant.have}"]`).prop('checked', true);
+                    // 如果选中"有"，显示详细信息区域
+                    if (pi.concomitant.have === '有') {
+                        $('#pi_concomitant_details').show().find('input').prop('disabled', false);
+                    }
+                }
+                if (pi.concomitant.detail) {
+                    $('#pi_concomitant_details').show().find('input').prop('disabled', false).val(pi.concomitant.detail);
+                }
+            }
+            if (pi.hygiene) {
+                if (pi.hygiene.brush_freq) {
+                    $('input[name="pi_brush_freq"]').val(pi.hygiene.brush_freq);
+                }
+                if (pi.hygiene.brush_method) {
+                    $('input[name="pi_brush_method"]').val(pi.hygiene.brush_method);
+                }
+                if (pi.hygiene.use_floss) {
+                    $(`input[name="pi_use_floss"][value="${pi.hygiene.use_floss}"]`).prop('checked', true);
+                }
+            }
+            if (pi.treatment_have) {
+                $(`input[name="pi_treat_have"][value="${pi.treatment_have}"]`).prop('checked', true);
+                // 如果选中"有"，显示详细信息区域
+                if (pi.treatment_have === '有') {
+                    $('#pi_treat_details').show().find('input').prop('disabled', false);
+                }
+            }
+            // 填充治疗详情（即使 treatment_have 为空，如果有详情也要填充）
+            if (pi.treatment && (pi.treatment.time || pi.treatment.method || pi.treatment.effect)) {
+                $('#pi_treat_details').show().find('input').prop('disabled', false);
+            }
+        } catch (e) {
+            console.error('解析 present_illness JSON 失败:', e);
+        }
+    }
+    
+    // 填充既往史字段（从 past_history JSON 中提取）
+    if (autoFilledData.past_history) {
+        try {
+            const ph = typeof autoFilledData.past_history === 'string' 
+                ? JSON.parse(autoFilledData.past_history) 
+                : autoFilledData.past_history;
+            
+            console.log('fillFormFromAutoFilledData: 解析 past_history', ph);
+            
+            // systemic
+            if (ph.systemic) {
+                if (ph.systemic.have) {
+                    $(`input[name="ph_systemic"][value="${ph.systemic.have}"]`).prop('checked', true);
+                    // 如果选中"有"，显示详细信息区域
+                    if (ph.systemic.have === '有') {
+                        $('#ph_systemic_details').show().find('input').prop('disabled', false);
+                    }
+                }
+                if (ph.systemic.detail || ph.systemic.treatment) {
+                    $('#ph_systemic_details').show().find('input').prop('disabled', false);
+                    if (ph.systemic.detail) {
+                        $('input[name="ph_systemic_detail"]').val(ph.systemic.detail);
+                    }
+                    if (ph.systemic.treatment) {
+                        $('input[name="ph_systemic_treatment"]').val(ph.systemic.treatment);
+                    }
+                }
+            }
+            
+            // allergy
+            if (ph.allergy) {
+                if (ph.allergy.have) {
+                    $(`input[name="ph_allergy"][value="${ph.allergy.have}"]`).prop('checked', true);
+                    // 如果选中"有"，显示详细信息区域
+                    if (ph.allergy.have === '有') {
+                        $('#ph_allergy_details').show().find('input').prop('disabled', false);
+                    }
+                }
+                if (ph.allergy.allergen || ph.allergy.reaction) {
+                    $('#ph_allergy_details').show().find('input').prop('disabled', false);
+                    if (ph.allergy.allergen) {
+                        $('input[name="ph_allergen"]').val(ph.allergy.allergen);
+                    }
+                    if (ph.allergy.reaction) {
+                        $('input[name="ph_allergy_rxn"]').val(ph.allergy.reaction);
+                    }
+                }
+            }
+            
+            // infection
+            if (ph.infection) {
+                if (ph.infection.have) {
+                    $(`input[name="ph_infection"][value="${ph.infection.have}"]`).prop('checked', true);
+                }
+                if (ph.infection.detail) {
+                    $('input[name="ph_infection_detail"]').val(ph.infection.detail);
+                }
+            }
+            
+            // trauma
+            if (ph.trauma) {
+                if (ph.trauma.have) {
+                    $(`input[name="ph_trauma"][value="${ph.trauma.have}"]`).prop('checked', true);
+                    // 如果选中"有"，显示详细信息区域
+                    if (ph.trauma.have === '有') {
+                        $('#ph_trauma_details').show().find('input').prop('disabled', false);
+                    }
+                }
+                if (ph.trauma.site || ph.trauma.time || ph.trauma.recovery) {
+                    $('#ph_trauma_details').show().find('input').prop('disabled', false);
+                    if (ph.trauma.site) {
+                        $('input[name="ph_trauma_site"]').val(ph.trauma.site);
+                    }
+                    if (ph.trauma.time) {
+                        $('input[name="ph_trauma_time"]').val(ph.trauma.time);
+                    }
+                    if (ph.trauma.recovery) {
+                        $('input[name="ph_trauma_recovery"]').val(ph.trauma.recovery);
+                    }
+                }
+            }
+            
+            // surgery
+            if (ph.surgery) {
+                if (ph.surgery.have) {
+                    $(`input[name="ph_surgery"][value="${ph.surgery.have}"]`).prop('checked', true);
+                    // 如果选中"有"，显示详细信息区域
+                    if (ph.surgery.have === '有') {
+                        $('#ph_surgery_details').show().find('input').prop('disabled', false);
+                    }
+                }
+                if (ph.surgery.name || ph.surgery.time || ph.surgery.recovery) {
+                    $('#ph_surgery_details').show().find('input').prop('disabled', false);
+                    if (ph.surgery.name) {
+                        $('input[name="ph_surgery_name"]').val(ph.surgery.name);
+                    }
+                    if (ph.surgery.time) {
+                        $('input[name="ph_surgery_time"]').val(ph.surgery.time);
+                    }
+                    if (ph.surgery.recovery) {
+                        $('input[name="ph_surgery_recovery"]').val(ph.surgery.recovery);
+                    }
+                }
+            }
+            
+            // ent
+            if (ph.ent) {
+                if (ph.ent.have) {
+                    $(`input[name="ph_ent"][value="${ph.ent.have}"]`).prop('checked', true);
+                    // 如果选中"有"，显示详细信息区域
+                    if (ph.ent.have === '有') {
+                        $('#ph_ent_details').show().find('input, select').prop('disabled', false);
+                    }
+                }
+                if (ph.ent.disease || ph.ent.dx_time || ph.ent.tx || ph.ent.surgery_name || ph.ent.surgery_time || ph.ent.status || ph.ent.status_detail) {
+                    $('#ph_ent_details').show().find('input, select').prop('disabled', false);
+                    if (ph.ent.disease) {
+                        $('input[name="ph_ent_disease"]').val(ph.ent.disease);
+                    }
+                    if (ph.ent.dx_time) {
+                        $('input[name="ph_ent_dx_time"]').val(ph.ent.dx_time);
+                    }
+                    if (ph.ent.tx) {
+                        $(`input[name="ph_ent_tx"][value="${ph.ent.tx}"]`).prop('checked', true);
+                        // 如果选择了"手术治疗"，显示手术详情
+                        if (ph.ent.tx === '手术治疗') {
+                            $('#ph_ent_surgery_details').show().find('input').prop('disabled', false);
+                        }
+                    }
+                    if (ph.ent.surgery_name || ph.ent.surgery_time) {
+                        $('#ph_ent_surgery_details').show().find('input').prop('disabled', false);
+                        if (ph.ent.surgery_name) {
+                            $('input[name="ph_ent_surgery_name"]').val(ph.ent.surgery_name);
+                        }
+                        if (ph.ent.surgery_time) {
+                            $('input[name="ph_ent_surgery_time"]').val(ph.ent.surgery_time);
+                        }
+                    }
+                    if (ph.ent.status) {
+                        $(`input[name="ph_ent_status"][value="${ph.ent.status}"]`).prop('checked', true);
+                    }
+                    if (ph.ent.status_detail) {
+                        $('input[name="ph_ent_status_detail"]').val(ph.ent.status_detail);
+                    }
+                }
+            }
+            
+            // oral_history
+            if (ph.oral_history) {
+                // caries
+                if (ph.oral_history.caries) {
+                    if (ph.oral_history.caries.have) {
+                        $(`input[name="oh_caries"][value="${ph.oral_history.caries.have}"]`).prop('checked', true);
+                        // 如果选中"有"，显示详细信息区域
+                        if (ph.oral_history.caries.have === '有') {
+                            $('#oh_caries_details').show().find('input, select').prop('disabled', false);
+                        }
+                    }
+                    if (ph.oral_history.caries.teeth || ph.oral_history.caries.method || ph.oral_history.caries.time) {
+                        $('#oh_caries_details').show().find('input, select').prop('disabled', false);
+                        if (ph.oral_history.caries.teeth) {
+                            $('input[name="oh_caries_teeth"]').val(ph.oral_history.caries.teeth);
+                        }
+                        if (ph.oral_history.caries.method) {
+                            $('select[name="oh_caries_method"]').val(ph.oral_history.caries.method);
+                        }
+                        if (ph.oral_history.caries.time) {
+                            $('input[name="oh_caries_time"]').val(ph.oral_history.caries.time);
+                        }
+                    }
+                }
+                
+                // perio
+                if (ph.oral_history.perio) {
+                    if (ph.oral_history.perio.have) {
+                        $(`input[name="oh_perio"][value="${ph.oral_history.perio.have}"]`).prop('checked', true);
+                        // 如果选中"有"，显示详细信息区域
+                        if (ph.oral_history.perio.have === '有') {
+                            $('#oh_perio_details').show().find('input, select').prop('disabled', false);
+                        }
+                    }
+                    if (ph.oral_history.perio.dx || ph.oral_history.perio.tx || ph.oral_history.perio.time || ph.oral_history.perio.status) {
+                        $('#oh_perio_details').show().find('input, select').prop('disabled', false);
+                        if (ph.oral_history.perio.dx) {
+                            $('input[name="oh_perio_dx"]').val(ph.oral_history.perio.dx);
+                        }
+                        if (ph.oral_history.perio.tx) {
+                            $('select[name="oh_perio_tx"]').val(ph.oral_history.perio.tx);
+                        }
+                        if (ph.oral_history.perio.time) {
+                            $('input[name="oh_perio_time"]').val(ph.oral_history.perio.time);
+                        }
+                        if (ph.oral_history.perio.status) {
+                            $('input[name="oh_perio_status"]').val(ph.oral_history.perio.status);
+                        }
+                    }
+                }
+                
+                // extraction
+                if (ph.oral_history.extraction) {
+                    if (ph.oral_history.extraction.have) {
+                        $(`input[name="oh_extraction"][value="${ph.oral_history.extraction.have}"]`).prop('checked', true);
+                        // 如果选中"有"，显示详细信息区域
+                        if (ph.oral_history.extraction.have === '有') {
+                            $('#oh_extraction_details').show().find('input').prop('disabled', false);
+                        }
+                    }
+                    if (ph.oral_history.extraction.teeth || ph.oral_history.extraction.reason || ph.oral_history.extraction.time) {
+                        $('#oh_extraction_details').show().find('input').prop('disabled', false);
+                        if (ph.oral_history.extraction.teeth) {
+                            $('input[name="oh_extraction_teeth"]').val(ph.oral_history.extraction.teeth);
+                        }
+                        if (ph.oral_history.extraction.reason) {
+                            $('input[name="oh_extraction_reason"]').val(ph.oral_history.extraction.reason);
+                        }
+                        if (ph.oral_history.extraction.time) {
+                            $('input[name="oh_extraction_time"]').val(ph.oral_history.extraction.time);
+                        }
+                    }
+                }
+                
+                // prosthesis
+                if (ph.oral_history.prosthesis) {
+                    if (ph.oral_history.prosthesis.have) {
+                        $(`input[name="oh_prosthesis"][value="${ph.oral_history.prosthesis.have}"]`).prop('checked', true);
+                        // 如果选中"有"，显示详细信息区域
+                        if (ph.oral_history.prosthesis.have === '有') {
+                            $('#oh_prosthesis_details').show().find('input').prop('disabled', false);
+                        }
+                    }
+                    if (ph.oral_history.prosthesis.teeth || ph.oral_history.prosthesis.type || ph.oral_history.prosthesis.time) {
+                        $('#oh_prosthesis_details').show().find('input').prop('disabled', false);
+                        if (ph.oral_history.prosthesis.teeth) {
+                            $('input[name="oh_prosthesis_teeth"]').val(ph.oral_history.prosthesis.teeth);
+                        }
+                        if (ph.oral_history.prosthesis.type) {
+                            $('input[name="oh_prosthesis_type"]').val(ph.oral_history.prosthesis.type);
+                        }
+                        if (ph.oral_history.prosthesis.time) {
+                            $('input[name="oh_prosthesis_time"]').val(ph.oral_history.prosthesis.time);
+                        }
+                    }
+                }
+                
+                // implant
+                if (ph.oral_history.implant) {
+                    if (ph.oral_history.implant.have) {
+                        $(`input[name="oh_implant"][value="${ph.oral_history.implant.have}"]`).prop('checked', true);
+                        // 如果选中"有"，显示详细信息区域
+                        if (ph.oral_history.implant.have === '有') {
+                            $('#oh_implant_details').show().find('input').prop('disabled', false);
+                        }
+                    }
+                    if (ph.oral_history.implant.teeth || ph.oral_history.implant.time) {
+                        $('#oh_implant_details').show().find('input').prop('disabled', false);
+                        if (ph.oral_history.implant.teeth) {
+                            $('input[name="oh_implant_teeth"]').val(ph.oral_history.implant.teeth);
+                        }
+                        if (ph.oral_history.implant.time) {
+                            $('input[name="oh_implant_time"]').val(ph.oral_history.implant.time);
+                        }
+                    }
+                }
+                
+                // other
+                if (ph.oral_history.other) {
+                    if (ph.oral_history.other.have) {
+                        $(`input[name="oh_other"][value="${ph.oral_history.other.have}"]`).prop('checked', true);
+                        // 如果选中"有"，显示详细信息区域
+                        if (ph.oral_history.other.have === '有') {
+                            $('#oh_other_details').show().find('input').prop('disabled', false);
+                        }
+                    }
+                    if (ph.oral_history.other.detail) {
+                        $('#oh_other_details').show().find('input').prop('disabled', false).val(ph.oral_history.other.detail);
+                    }
+                }
+            }
+            
+            // bad_habits
+            if (ph.bad_habits) {
+                // oral_breathe
+                if (ph.bad_habits.oral_breathe) {
+                    if (ph.bad_habits.oral_breathe.have) {
+                        $(`input[name="bh_oral_breathe"][value="${ph.bad_habits.oral_breathe.have}"]`).prop('checked', true);
+                        // 如果选中"有"，显示详细信息区域
+                        if (ph.bad_habits.oral_breathe.have === '有') {
+                            $('#bh_oral_breathe_details').show().find('input, select').prop('disabled', false);
+                        }
+                    }
+                    if (ph.bad_habits.oral_breathe.start || ph.bad_habits.oral_breathe.duration || ph.bad_habits.oral_breathe.freq || ph.bad_habits.oral_breathe.corrected || ph.bad_habits.oral_breathe.corrected_time || ph.bad_habits.oral_breathe.cause) {
+                        $('#bh_oral_breathe_details').show().find('input, select').prop('disabled', false);
+                        if (ph.bad_habits.oral_breathe.start) {
+                            $('input[name="bh_oral_breathe_start"]').val(ph.bad_habits.oral_breathe.start);
+                        }
+                        if (ph.bad_habits.oral_breathe.duration) {
+                            $('input[name="bh_oral_breathe_duration"]').val(ph.bad_habits.oral_breathe.duration);
+                        }
+                        if (ph.bad_habits.oral_breathe.freq) {
+                            $('select[name="bh_oral_breathe_freq"]').val(ph.bad_habits.oral_breathe.freq);
+                        }
+                        if (ph.bad_habits.oral_breathe.corrected) {
+                            $(`input[name="bh_oral_breathe_corrected"][value="${ph.bad_habits.oral_breathe.corrected}"]`).prop('checked', true);
+                        }
+                        if (ph.bad_habits.oral_breathe.corrected_time) {
+                            $('input[name="bh_oral_breathe_corrected_time"]').val(ph.bad_habits.oral_breathe.corrected_time);
+                        }
+                        if (ph.bad_habits.oral_breathe.cause) {
+                            $('input[name="bh_oral_breathe_cause"]').val(ph.bad_habits.oral_breathe.cause);
+                        }
+                    }
+                }
+                
+                // sucking
+                if (ph.bad_habits.sucking) {
+                    if (ph.bad_habits.sucking.have) {
+                        $(`input[name="bh_sucking"][value="${ph.bad_habits.sucking.have}"]`).prop('checked', true);
+                        // 如果选中"有"，显示详细信息区域
+                        if (ph.bad_habits.sucking.have === '有') {
+                            $('#bh_sucking_details').show().find('input, select').prop('disabled', false);
+                        }
+                    }
+                    if (ph.bad_habits.sucking.item || ph.bad_habits.sucking.start || ph.bad_habits.sucking.duration || ph.bad_habits.sucking.freq || ph.bad_habits.sucking.corrected) {
+                        $('#bh_sucking_details').show().find('input, select').prop('disabled', false);
+                        if (ph.bad_habits.sucking.item) {
+                            $('input[name="bh_sucking_item"]').val(ph.bad_habits.sucking.item);
+                        }
+                        if (ph.bad_habits.sucking.start) {
+                            $('input[name="bh_sucking_start"]').val(ph.bad_habits.sucking.start);
+                        }
+                        if (ph.bad_habits.sucking.duration) {
+                            $('input[name="bh_sucking_duration"]').val(ph.bad_habits.sucking.duration);
+                        }
+                        if (ph.bad_habits.sucking.freq) {
+                            $('select[name="bh_sucking_freq"]').val(ph.bad_habits.sucking.freq);
+                        }
+                        if (ph.bad_habits.sucking.corrected) {
+                            $(`input[name="bh_sucking_corrected"][value="${ph.bad_habits.sucking.corrected}"]`).prop('checked', true);
+                        }
+                    }
+                }
+                
+                // lips_cheek
+                if (ph.bad_habits.lips_cheek) {
+                    if (ph.bad_habits.lips_cheek.have) {
+                        $(`input[name="bh_lips_cheek"][value="${ph.bad_habits.lips_cheek.have}"]`).prop('checked', true);
+                        // 如果选中"有"，显示详细信息区域
+                        if (ph.bad_habits.lips_cheek.have === '有') {
+                            $('#bh_lips_cheek_details').show().find('input, select').prop('disabled', false);
+                        }
+                    }
+                    if (ph.bad_habits.lips_cheek.type || ph.bad_habits.lips_cheek.start || ph.bad_habits.lips_cheek.duration || ph.bad_habits.lips_cheek.freq || ph.bad_habits.lips_cheek.corrected) {
+                        $('#bh_lips_cheek_details').show().find('input, select').prop('disabled', false);
+                        if (ph.bad_habits.lips_cheek.type) {
+                            $('input[name="bh_lips_cheek_type"]').val(ph.bad_habits.lips_cheek.type);
+                        }
+                        if (ph.bad_habits.lips_cheek.start) {
+                            $('input[name="bh_lips_cheek_start"]').val(ph.bad_habits.lips_cheek.start);
+                        }
+                        if (ph.bad_habits.lips_cheek.duration) {
+                            $('input[name="bh_lips_cheek_duration"]').val(ph.bad_habits.lips_cheek.duration);
+                        }
+                        if (ph.bad_habits.lips_cheek.freq) {
+                            $('select[name="bh_lips_cheek_freq"]').val(ph.bad_habits.lips_cheek.freq);
+                        }
+                        if (ph.bad_habits.lips_cheek.corrected) {
+                            $(`input[name="bh_lips_cheek_corrected"][value="${ph.bad_habits.lips_cheek.corrected}"]`).prop('checked', true);
+                        }
+                    }
+                }
+                
+                // tongue
+                if (ph.bad_habits.tongue) {
+                    if (ph.bad_habits.tongue.have) {
+                        $(`input[name="bh_tongue"][value="${ph.bad_habits.tongue.have}"]`).prop('checked', true);
+                        // 如果选中"有"，显示详细信息区域
+                        if (ph.bad_habits.tongue.have === '有') {
+                            $('#bh_tongue_details').show().find('input, select').prop('disabled', false);
+                        }
+                    }
+                    if (ph.bad_habits.tongue.site || ph.bad_habits.tongue.start || ph.bad_habits.tongue.duration || ph.bad_habits.tongue.freq || ph.bad_habits.tongue.corrected) {
+                        $('#bh_tongue_details').show().find('input, select').prop('disabled', false);
+                        if (ph.bad_habits.tongue.site) {
+                            $(`input[name="bh_tongue_site"][value="${ph.bad_habits.tongue.site}"]`).prop('checked', true);
+                        }
+                        if (ph.bad_habits.tongue.start) {
+                            $('input[name="bh_tongue_start"]').val(ph.bad_habits.tongue.start);
+                        }
+                        if (ph.bad_habits.tongue.duration) {
+                            $('input[name="bh_tongue_duration"]').val(ph.bad_habits.tongue.duration);
+                        }
+                        if (ph.bad_habits.tongue.freq) {
+                            $('select[name="bh_tongue_freq"]').val(ph.bad_habits.tongue.freq);
+                        }
+                        if (ph.bad_habits.tongue.corrected) {
+                            $(`input[name="bh_tongue_corrected"][value="${ph.bad_habits.tongue.corrected}"]`).prop('checked', true);
+                        }
+                    }
+                }
+                
+                // chewing
+                if (ph.bad_habits.chewing) {
+                    if (ph.bad_habits.chewing.have) {
+                        $(`input[name="bh_chewing"][value="${ph.bad_habits.chewing.have}"]`).prop('checked', true);
+                        // 如果选中"有"，显示详细信息区域
+                        if (ph.bad_habits.chewing.have === '有') {
+                            $('#bh_chewing_details').show().find('input, select').prop('disabled', false);
+                        }
+                    }
+                    if (ph.bad_habits.chewing.side || ph.bad_habits.chewing.reason || ph.bad_habits.chewing.duration || ph.bad_habits.chewing.corrected) {
+                        $('#bh_chewing_details').show().find('input, select').prop('disabled', false);
+                        if (ph.bad_habits.chewing.side) {
+                            $('select[name="bh_chewing_side"]').val(ph.bad_habits.chewing.side);
+                        }
+                        if (ph.bad_habits.chewing.reason) {
+                            $('select[name="bh_chewing_reason"]').val(ph.bad_habits.chewing.reason);
+                        }
+                        if (ph.bad_habits.chewing.duration) {
+                            $('input[name="bh_chewing_duration"]').val(ph.bad_habits.chewing.duration);
+                        }
+                        if (ph.bad_habits.chewing.corrected) {
+                            $(`input[name="bh_chewing_corrected"][value="${ph.bad_habits.chewing.corrected}"]`).prop('checked', true);
+                        }
+                    }
+                }
+                
+                // other
+                if (ph.bad_habits.other) {
+                    if (ph.bad_habits.other.have) {
+                        $(`input[name="bh_other"][value="${ph.bad_habits.other.have}"]`).prop('checked', true);
+                        // 如果选中"有"，显示详细信息区域
+                        if (ph.bad_habits.other.have === '有') {
+                            $('#bh_other_details').show().find('input, select').prop('disabled', false);
+                        }
+                    }
+                    if (ph.bad_habits.other.detail || ph.bad_habits.other.start || ph.bad_habits.other.duration || ph.bad_habits.other.corrected) {
+                        $('#bh_other_details').show().find('input, select').prop('disabled', false);
+                        if (ph.bad_habits.other.detail) {
+                            $('input[name="bh_other_detail"]').val(ph.bad_habits.other.detail);
+                        }
+                        if (ph.bad_habits.other.start) {
+                            $('input[name="bh_other_start"]').val(ph.bad_habits.other.start);
+                        }
+                        if (ph.bad_habits.other.duration) {
+                            $('input[name="bh_other_duration"]').val(ph.bad_habits.other.duration);
+                        }
+                        if (ph.bad_habits.other.corrected) {
+                            $(`input[name="bh_other_corrected"][value="${ph.bad_habits.other.corrected}"]`).prop('checked', true);
+                        }
+                    }
+                }
+            }
+        } catch (e) {
+            console.error('解析 past_history JSON 失败:', e);
+        }
+    }
+    
+    // 填充家族史字段（从 family_history JSON 中提取）
+    if (autoFilledData.family_history) {
+        try {
+            const fh = typeof autoFilledData.family_history === 'string' 
+                ? JSON.parse(autoFilledData.family_history) 
+                : autoFilledData.family_history;
+            
+            console.log('fillFormFromAutoFilledData: 解析 family_history', fh);
+            
+            // malocclusion
+            if (fh.malocclusion) {
+                if (fh.malocclusion.have) {
+                    $(`input[name="fh_malocclusion"][value="${fh.malocclusion.have}"]`).prop('checked', true);
+                    // 如果选中"有"，显示详细信息区域
+                    if (fh.malocclusion.have === '有') {
+                        $('#fh_malocclusion_details').show().find('input').prop('disabled', false);
+                    }
+                }
+                if (fh.malocclusion.relation || fh.malocclusion.type) {
+                    $('#fh_malocclusion_details').show().find('input').prop('disabled', false);
+                    if (fh.malocclusion.relation) {
+                        $('input[name="fh_malocclusion_relation"]').val(fh.malocclusion.relation);
+                    }
+                    if (fh.malocclusion.type) {
+                        $('input[name="fh_malocclusion_type"]').val(fh.malocclusion.type);
+                    }
+                }
+            }
+            
+            // genetic
+            if (fh.genetic) {
+                if (fh.genetic.have) {
+                    $(`input[name="fh_genetic"][value="${fh.genetic.have}"]`).prop('checked', true);
+                    // 如果选中"有"，显示详细信息区域
+                    if (fh.genetic.have === '有') {
+                        $('#fh_genetic_details').show().find('input').prop('disabled', false);
+                    }
+                }
+                if (fh.genetic.name || fh.genetic.mode) {
+                    $('#fh_genetic_details').show().find('input').prop('disabled', false);
+                    if (fh.genetic.name) {
+                        $('input[name="fh_genetic_name"]').val(fh.genetic.name);
+                    }
+                    if (fh.genetic.mode) {
+                        $('input[name="fh_genetic_mode"]').val(fh.genetic.mode);
+                    }
+                }
+            }
+        } catch (e) {
+            console.error('解析 family_history JSON 失败:', e);
+        }
+    }
+    
+    // 填充辅助检查字段（从 auxiliary_examination JSON 中提取）
+    if (autoFilledData.auxiliary_examination) {
+        try {
+            const aux = typeof autoFilledData.auxiliary_examination === 'string' 
+                ? JSON.parse(autoFilledData.auxiliary_examination) 
+                : autoFilledData.auxiliary_examination;
+            
+            console.log('fillFormFromAutoFilledData: 解析 auxiliary_examination', aux);
+            
+            // ceph
+            if (aux.ceph) {
+                if (aux.ceph.date) {
+                    $('input[name="ax_ceph_date"]').val(aux.ceph.date);
+                }
+                if (aux.ceph.note && aux.ceph.note !== '接系统') {
+                    $('textarea[name="ax_ceph_note"]').val(aux.ceph.note);
+                }
+            }
+            
+            // opg
+            if (aux.opg) {
+                if (aux.opg.date) {
+                    $('input[name="ax_opg_date"]').val(aux.opg.date);
+                }
+                if (aux.opg.root_resorption) {
+                    if (aux.opg.root_resorption.have) {
+                        $(`input[name="ax_opg_root_resorption"][value="${aux.opg.root_resorption.have}"]`).prop('checked', true);
+                    }
+                    if (aux.opg.root_resorption.teeth) {
+                        $('input[name="ax_opg_root_resorption_teeth"]').val(aux.opg.root_resorption.teeth);
+                    }
+                    if (aux.opg.root_resorption.degree) {
+                        $('select[name="ax_opg_root_resorption_degree"]').val(aux.opg.root_resorption.degree);
+                    }
+                }
+                if (aux.opg.impacted) {
+                    if (aux.opg.impacted.have) {
+                        $(`input[name="ax_opg_impacted"][value="${aux.opg.impacted.have}"]`).prop('checked', true);
+                        // 如果选中"有"，启用输入框
+                        if (aux.opg.impacted.have === '有') {
+                            $('#ax_opg_impacted_details').prop('disabled', false);
+                        }
+                    }
+                    if (aux.opg.impacted.teeth) {
+                        $('#ax_opg_impacted_details').prop('disabled', false).val(aux.opg.impacted.teeth);
+                    }
+                }
+                if (aux.opg.bone_lesion) {
+                    if (aux.opg.bone_lesion.have) {
+                        $(`input[name="ax_opg_bone_lesion"][value="${aux.opg.bone_lesion.have}"]`).prop('checked', true);
+                        // 如果选中"有"，启用输入框
+                        if (aux.opg.bone_lesion.have === '有') {
+                            $('#ax_opg_bone_lesion_details').prop('disabled', false);
+                        }
+                    }
+                    if (aux.opg.bone_lesion.detail) {
+                        $('#ax_opg_bone_lesion_details').prop('disabled', false).val(aux.opg.bone_lesion.detail);
+                    }
+                }
+                if (aux.opg.periodontal_bone) {
+                    $('textarea[name="ax_opg_periodontal_bone"]').val(aux.opg.periodontal_bone);
+                }
+            }
+            
+            // cbct
+            if (aux.cbct) {
+                $('textarea[name="ax_cbct"]').val(aux.cbct);
+            }
+            
+            // other
+            if (aux.other) {
+                $('textarea[name="ax_other"]').val(aux.other);
+            }
+        } catch (e) {
+            console.error('解析 auxiliary_examination JSON 失败:', e);
+        }
+    }
+}
+
 // 切换OCR结果显示
 function toggleOCRResult() {
     const ocrBody = document.getElementById('ocrResultBody');
@@ -2309,9 +3365,52 @@ function copyOCRText(imageIndex) {
 }
 
 
+// 自动刷新OCR和大模型处理状态
+let statusCheckInterval = null;
+
+function startStatusCheck() {
+    // 如果已经有定时器，先清除
+    if (statusCheckInterval) {
+        clearInterval(statusCheckInterval);
+    }
+    // 每5秒检查一次状态
+    statusCheckInterval = setInterval(function() {
+        const patientId = {{ patient.id }};
+        fetch(`/annotation/patient/${patientId}/medical_record/ocr`)
+            .then(response => response.json())
+            .then(data => {
+                // 如果还在处理中，继续检查
+                if (data.status === 'ocr_processing' || data.status === 'llm_processing') {
+                    loadOCRResults(); // 重新加载显示最新状态
+                } else {
+                    // 处理完成，停止检查
+                    if (statusCheckInterval) {
+                        clearInterval(statusCheckInterval);
+                        statusCheckInterval = null;
+                    }
+                    // 重新加载一次以显示最终结果
+                    loadOCRResults();
+                }
+            })
+            .catch(error => {
+                console.error('检查状态失败:', error);
+            });
+    }, 5000); // 每5秒检查一次
+}
+
+function stopStatusCheck() {
+    if (statusCheckInterval) {
+        clearInterval(statusCheckInterval);
+        statusCheckInterval = null;
+    }
+}
+
 $(document).ready(function() {
     // 页面加载时获取OCR结果
     loadOCRResults();
+    
+    // 开始状态检查（如果正在处理中会自动刷新）
+    startStatusCheck();
     
     // 控制"有/无"选项的详细信息显示/隐藏
     function toggleDetails(radioName, detailsId) {
@@ -2913,7 +4012,7 @@ $(document).ready(function() {
         var auxiliary = {
             ceph: {
                 date: $('input[name="ax_ceph_date"]').val() || '',
-                note: '接系统'
+                note: $('textarea[name="ax_ceph_note"]').val() || '接系统'
             },
             opg: {
                 date: $('input[name="ax_opg_date"]').val() || '',
