@@ -1,0 +1,306 @@
+{% extends "base.html" %}
+
+{% block title %}口腔图片标注 - 正畸资料标注系统{% endblock %}
+
+{% block extra_css %}
+<style>
+    body {
+        font-size: 13px;
+    }
+    
+    #imageContainer {
+        position: relative;
+        display: inline-block;
+        max-width: 100%;
+        border: 2px solid #dee2e6;
+        border-radius: 8px;
+        overflow: hidden;
+    }
+    
+    #oralImage {
+        max-width: 100%;
+        height: auto;
+        display: block;
+    }
+    
+    #canvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        cursor: crosshair;
+    }
+    
+    .sidebar {
+        position: sticky;
+        top: 20px;
+        max-height: calc(100vh - 100px);
+        overflow-y: auto;
+    }
+    
+    .annotation-card {
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+    
+    .annotation-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+    
+    .annotation-card.selected {
+        border-color: #ffc107 !important;
+        background-color: #fff9e6;
+    }
+    
+    .form-section {
+        background: #f8f9fa;
+        padding: 15px;
+        border-radius: 6px;
+        margin-bottom: 15px;
+    }
+    
+    .form-section.hidden {
+        display: none;
+    }
+    
+    .tooth-grid {
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        gap: 5px;
+        margin: 10px 0;
+    }
+    
+    .tooth-btn {
+        padding: 8px;
+        font-size: 12px;
+        border: 2px solid #dee2e6;
+        background: white;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+    
+    .tooth-btn:hover {
+        background: #e9ecef;
+    }
+    
+    .tooth-btn.selected {
+        background: #0d6efd;
+        color: white;
+        border-color: #0d6efd;
+    }
+    
+    .tool-indicator {
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        z-index: 1000;
+        background: rgba(0,0,0,0.8);
+        color: white;
+        padding: 10px 20px;
+        border-radius: 6px;
+        font-size: 14px;
+    }
+    
+    .badge-annotation-type {
+        font-size: 11px;
+        padding: 4px 8px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-3">
+    <!-- 顶部信息栏 -->
+    <div class="row mb-3">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-body py-2">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h5 class="mb-0">
+                                <i class="bi bi-image"></i> 口腔图片标注 
+                                <span class="badge bg-primary">病历号: {{ patient.internal_record_id }}</span>
+                                <span class="badge bg-info">图片 #{{ oral_image.id }}</span>
+                            </h5>
+                        </div>
+                        <div class="btn-group">
+                            <button type="button" class="btn btn-sm btn-success" id="saveBtn">
+                                <i class="bi bi-save"></i> 保存
+                            </button>
+                            <button type="button" class="btn btn-sm btn-primary" id="completeBtn">
+                                <i class="bi bi-check-circle"></i> 完成标注
+                            </button>
+                            <a href="{{ url_for('main.view_patient', patient_id=patient.id) }}" class="btn btn-sm btn-outline-secondary">
+                                <i class="bi bi-arrow-left"></i> 返回
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="row">
+        <!-- 左侧：图片标注区域 -->
+        <div class="col-md-8">
+            <div class="card">
+                <div class="card-header bg-light">
+                    <h6 class="mb-0"><i class="bi bi-pencil-square"></i> 标注区域</h6>
+                </div>
+                <div class="card-body text-center" style="background: #f8f9fa;">
+                    <div id="imageContainer">
+                        <img src="{{ url_for('static', filename=oral_image.image_path) }}" id="oralImage" alt="口腔图片">
+                        <canvas id="canvas"></canvas>
+                    </div>
+                </div>
+                <div class="card-footer">
+                    <div class="alert alert-info mb-0 py-2">
+                        <small>
+                            <strong>操作说明：</strong><br>
+                            <i class="bi bi-pentagon"></i> <strong>需要勾画的类型：</strong>牙位、龋齿、牙体缺损、牙面脱矿、釉质裂纹、磨损<br>
+                            <i class="bi bi-pentagon"></i> <strong>多边形：</strong>左键添加顶点，右键完成 | 
+                            <i class="bi bi-brush"></i> <strong>自由绘制：</strong>按住左键拖动，松开完成<br>
+                            <i class="bi bi-arrow-clockwise"></i> ESC取消当前绘制 |
+                            <i class="bi bi-file-text"></i> <strong>仅表单类型：</strong>四环素牙、氟斑牙、牙周疾病、修复体、发育异常、牙列异常（填写表单后点击"完成标注"）<br>
+                            <i class="bi bi-trash"></i> 点击列表中的标注可编辑/删除
+                        </small>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 右侧：标注工具栏 -->
+        <div class="col-md-4">
+            <div class="sidebar">
+                <!-- 牙列类型选择 -->
+                <div class="card mb-3">
+                    <div class="card-header bg-primary text-white py-2">
+                        <h6 class="mb-0"><i class="bi bi-list-check"></i> 牙列类型</h6>
+                    </div>
+                    <div class="card-body">
+                        <select class="form-select form-select-sm" id="dentitionType">
+                            <option value="permanent">恒牙列（只有恒牙）</option>
+                            <option value="mixed">混合牙列（恒牙+乳牙）</option>
+                            <option value="deciduous">乳牙列（只有乳牙）</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <!-- 绘制模式选择 -->
+                <div class="card mb-3">
+                    <div class="card-header bg-secondary text-white py-2">
+                        <h6 class="mb-0"><i class="bi bi-pencil-fill"></i> 绘制模式</h6>
+                    </div>
+                    <div class="card-body p-2">
+                        <div class="btn-group w-100" role="group">
+                            <input type="radio" class="btn-check" name="drawMode" id="polygonMode" value="polygon" checked>
+                            <label class="btn btn-outline-secondary btn-sm" for="polygonMode">
+                                <i class="bi bi-pentagon"></i> 多边形
+                            </label>
+                            <input type="radio" class="btn-check" name="drawMode" id="freehandMode" value="freehand">
+                            <label class="btn btn-outline-secondary btn-sm" for="freehandMode">
+                                <i class="bi bi-brush"></i> 自由绘制
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 标注类型选择 -->
+                <div class="card mb-3">
+                    <div class="card-header bg-success text-white py-2">
+                        <h6 class="mb-0"><i class="bi bi-gear"></i> 标注类型</h6>
+                    </div>
+                    <div class="card-body p-2">
+                        <div class="d-grid gap-2">
+                            <button class="btn btn-outline-primary btn-sm annotation-type-btn active" data-type="tooth_position">
+                                <i class="bi bi-pin-map"></i> 牙位标注
+                            </button>
+                            <button class="btn btn-outline-danger btn-sm annotation-type-btn" data-type="tooth_disease">
+                                <i class="bi bi-exclamation-triangle"></i> 牙体疾病
+                            </button>
+                            <button class="btn btn-outline-warning btn-sm annotation-type-btn" data-type="periodontal">
+                                <i class="bi bi-heart-pulse"></i> 牙周疾病
+                            </button>
+                            <button class="btn btn-outline-info btn-sm annotation-type-btn" data-type="restoration">
+                                <i class="bi bi-tools"></i> 修复体
+                            </button>
+                            <button class="btn btn-outline-secondary btn-sm annotation-type-btn" data-type="developmental">
+                                <i class="bi bi-flower1"></i> 发育异常
+                            </button>
+                            <button class="btn btn-outline-dark btn-sm annotation-type-btn" data-type="dentition">
+                                <i class="bi bi-grid-3x3"></i> 牙列异常
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 标注属性配置区域 -->
+                <div class="card mb-3">
+                    <div class="card-header bg-info text-white py-2">
+                        <h6 class="mb-0"><i class="bi bi-sliders"></i> 标注属性</h6>
+                    </div>
+                    <div class="card-body" id="attributesPanel">
+                        <!-- 动态加载不同标注类型的属性表单 -->
+                        <p class="text-muted small mb-0">请先选择标注类型</p>
+                    </div>
+                </div>
+                
+                <!-- 已有标注列表 -->
+                <div class="card">
+                    <div class="card-header bg-secondary text-white py-2">
+                        <h6 class="mb-0">
+                            <i class="bi bi-list-ul"></i> 标注列表 
+                            <span class="badge bg-light text-dark" id="annotationCount">0</span>
+                        </h6>
+                    </div>
+                    <div class="card-body p-2" id="annotationsList" style="max-height: 400px; overflow-y: auto;">
+                        <p class="text-muted small text-center mb-0">暂无标注</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 当前工具指示器 -->
+<div class="tool-indicator" id="toolIndicator">
+    <i class="bi bi-cursor"></i> <span id="toolText">选择工具开始标注</span>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/oral_annotation.js') }}"></script>
+<script>
+$(document).ready(function() {
+    // 初始化标注系统
+    window.oralAnnotation = new OralAnnotationSystem({
+        canvasId: 'canvas',
+        imageElementId: 'oralImage',
+        patientId: {{ patient.id }},
+        oralImageId: {{ oral_image.id }},
+        saveUrl: '{{ url_for("main.save_oral_annotations", patient_id=patient.id, image_id=oral_image.id) }}',
+        loadUrl: '{{ url_for("main.get_oral_annotations", patient_id=patient.id, image_id=oral_image.id) }}',
+        completeUrl: '{{ url_for("main.complete_oral_image", patient_id=patient.id, image_id=oral_image.id) }}',
+        redirectUrl: '{{ url_for("main.view_patient", patient_id=patient.id) }}'
+    });
+    
+    // 保存按钮
+    $('#saveBtn').click(function() {
+        window.oralAnnotation.saveAnnotations();
+    });
+    
+    // 完成按钮
+    $('#completeBtn').click(function() {
+        if (window.oralAnnotation.annotations.length === 0) {
+            alert('请至少添加一个标注');
+            return;
+        }
+        
+        if (confirm('确认完成此图片的标注吗？完成后将提交审核。')) {
+            window.oralAnnotation.completeAnnotation();
+        }
+    });
+});
+</script>
+{% endblock %}
+

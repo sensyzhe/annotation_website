@@ -63,14 +63,23 @@
     
     <!-- 用户管理 -->
     <div class="card mb-4 shadow-sm">
-        <div class="card-header bg-info text-white">
+        <div class="card-header bg-info text-white d-flex justify-content-between align-items-center">
             <h5 class="mb-0"><i class="bi bi-people-fill"></i> 用户管理</h5>
+            <div id="userBatchActions" style="display: none;">
+                <span class="badge bg-light text-dark me-2" id="selectedUsersCount">0</span>
+                <button type="button" class="btn btn-sm btn-danger" onclick="batchDeleteUsers()">
+                    <i class="bi bi-trash"></i> 批量删除
+                </button>
+            </div>
         </div>
         <div class="card-body">
             <div class="table-responsive">
                 <table class="table table-hover">
                     <thead class="table-light">
                         <tr>
+                            <th width="50">
+                                <input type="checkbox" id="selectAllUsers" onchange="toggleAllUsers(this)">
+                            </th>
                             <th>用户ID</th>
                             <th>用户名</th>
                             <th>角色</th>
@@ -82,6 +91,11 @@
                     <tbody>
                     {% for user in all_users %}
                     <tr id="user-row-{{ user.id }}">
+                        <td>
+                            {% if user.id != current_user.id %}
+                            <input type="checkbox" class="user-checkbox" value="{{ user.id }}" onchange="updateUserBatchActions()">
+                            {% endif %}
+                        </td>
                         <td><strong>#{{ user.id }}</strong></td>
                         <td>{{ user.username }}</td>
                         <td>
@@ -139,14 +153,28 @@
     
     <!-- 所有病人列表 -->
     <div class="card shadow-sm">
-        <div class="card-header bg-primary text-white">
+        <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
             <h5 class="mb-0"><i class="bi bi-people"></i> 所有病人数据</h5>
+            <div id="patientBatchActions" style="display: none;">
+                <span class="badge bg-light text-dark me-2" id="selectedPatientsCount">0</span>
+                <div class="btn-group btn-group-sm">
+                    <button type="button" class="btn btn-sm btn-warning" onclick="batchUpdatePatientStatus()">
+                        <i class="bi bi-pencil"></i> 批量修改状态
+                    </button>
+                    <button type="button" class="btn btn-sm btn-danger" onclick="batchDeletePatients()">
+                        <i class="bi bi-trash"></i> 批量删除
+                    </button>
+                </div>
+            </div>
         </div>
         <div class="card-body">
             <div class="table-responsive">
                 <table class="table table-hover">
                     <thead class="table-light">
                         <tr>
+                            <th width="50">
+                                <input type="checkbox" id="selectAllPatients" onchange="toggleAllPatients(this)">
+                            </th>
                             <th>病人ID</th>
                             <th>状态</th>
                             <th>上传者</th>
@@ -158,8 +186,11 @@
                     </thead>
                     <tbody>
                     {% for patient in all_patients %}
-                    <tr>
-                        <td><strong>病人 ID: {{ patient.patient_id }}</strong></td>
+                    <tr id="patient-row-{{ patient.id }}">
+                        <td>
+                            <input type="checkbox" class="patient-checkbox" value="{{ patient.id }}" onchange="updatePatientBatchActions()">
+                        </td>
+                        <td><strong>病历号: {{ patient.internal_record_id or '未填写' }}</strong></td>
                         <td>
                             {% if patient.status == 'completed' %}
                                 <span class="badge bg-success">已完成</span>
@@ -206,7 +237,7 @@
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="7" class="text-center text-muted">暂无数据</td>
+                        <td colspan="8" class="text-center text-muted">暂无数据</td>
                     </tr>
                     {% endfor %}
                     </tbody>
@@ -318,6 +349,150 @@ function deletePatient(patientId) {
         error: function(xhr) {
             alert('删除失败，请重试');
         }
+    });
+}
+
+// ========== 批量操作功能 ==========
+
+// 用户批量操作
+function toggleAllUsers(checkbox) {
+    const checkboxes = document.querySelectorAll('.user-checkbox');
+    checkboxes.forEach(cb => cb.checked = checkbox.checked);
+    updateUserBatchActions();
+}
+
+function updateUserBatchActions() {
+    const selected = document.querySelectorAll('.user-checkbox:checked');
+    const count = selected.length;
+    document.getElementById('selectedUsersCount').textContent = count;
+    document.getElementById('userBatchActions').style.display = count > 0 ? 'block' : 'none';
+}
+
+function batchDeleteUsers() {
+    const selected = Array.from(document.querySelectorAll('.user-checkbox:checked')).map(cb => parseInt(cb.value));
+    if (selected.length === 0) {
+        alert('请先选择要删除的用户');
+        return;
+    }
+    
+    if (!confirm('确认删除选中的 ' + selected.length + ' 个用户？\n\n警告：\n- 该操作不可恢复！\n- 用户上传的数据将被保留\n- 仅删除用户账号本身')) {
+        return;
+    }
+    
+    fetch('{{ url_for("main.batch_delete_users") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ user_ids: selected })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            alert('成功删除 ' + data.deleted_count + ' 个用户');
+            location.reload();
+        } else {
+            alert('删除失败: ' + data.message);
+        }
+    })
+    .catch(error => {
+        alert('删除失败，请重试');
+        console.error(error);
+    });
+}
+
+// 病人批量操作
+function toggleAllPatients(checkbox) {
+    const checkboxes = document.querySelectorAll('.patient-checkbox');
+    checkboxes.forEach(cb => cb.checked = checkbox.checked);
+    updatePatientBatchActions();
+}
+
+function updatePatientBatchActions() {
+    const selected = document.querySelectorAll('.patient-checkbox:checked');
+    const count = selected.length;
+    document.getElementById('selectedPatientsCount').textContent = count;
+    document.getElementById('patientBatchActions').style.display = count > 0 ? 'block' : 'none';
+}
+
+function batchDeletePatients() {
+    const selected = Array.from(document.querySelectorAll('.patient-checkbox:checked')).map(cb => parseInt(cb.value));
+    if (selected.length === 0) {
+        alert('请先选择要删除的病人');
+        return;
+    }
+    
+    if (!confirm('⚠️ 警告：确认删除选中的 ' + selected.length + ' 个病人及其所有数据？\n\n此操作将永久删除：\n- 病人基本信息\n- 所有病历图片\n- 所有口腔图片\n- 所有标注数据\n\n此操作不可恢复！')) {
+        return;
+    }
+    
+    // 二次确认
+    if (!confirm('最后确认：真的要删除这 ' + selected.length + ' 个病人的所有数据吗？')) {
+        return;
+    }
+    
+    fetch('{{ url_for("main.batch_delete_patients") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ patient_ids: selected })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            alert('成功删除 ' + data.deleted_count + ' 个病人');
+            location.reload();
+        } else {
+            alert('删除失败: ' + data.message);
+        }
+    })
+    .catch(error => {
+        alert('删除失败，请重试');
+        console.error(error);
+    });
+}
+
+function batchUpdatePatientStatus() {
+    const selected = Array.from(document.querySelectorAll('.patient-checkbox:checked')).map(cb => parseInt(cb.value));
+    if (selected.length === 0) {
+        alert('请先选择要修改状态的病人');
+        return;
+    }
+    
+    const newStatus = prompt('请输入新状态：\n- pending (待标注)\n- in_progress (标注中)\n- completed (已完成)', 'pending');
+    if (!newStatus) {
+        return;
+    }
+    
+    if (!['pending', 'in_progress', 'completed'].includes(newStatus)) {
+        alert('无效的状态，请输入：pending、in_progress 或 completed');
+        return;
+    }
+    
+    if (!confirm('确认将选中的 ' + selected.length + ' 个病人的状态修改为：' + newStatus + '？')) {
+        return;
+    }
+    
+    fetch('{{ url_for("main.batch_update_patient_status") }}', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ patient_ids: selected, status: newStatus })
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            alert('成功修改 ' + data.updated_count + ' 个病人的状态');
+            location.reload();
+        } else {
+            alert('修改失败: ' + data.message);
+        }
+    })
+    .catch(error => {
+        alert('修改失败，请重试');
+        console.error(error);
     });
 }
 </script>

@@ -21,11 +21,25 @@ class User(UserMixin, db.Model):
 
 class Patient(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    patient_id = db.Column(db.String(100), unique=True, nullable=False)  # 用户输入的病人ID
+    patient_id = db.Column(db.String(100))  # 保留字段但不再使用，用于兼容旧数据（可空）
     uploader_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     status = db.Column(db.String(20), default='pending')  # pending, in_progress, completed, reviewed
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # 基本信息（仅上传者可见）
+    hospital_name = db.Column(db.String(200))  # 医院名称
+    internal_record_id = db.Column(db.String(100), unique=True, nullable=False)  # 院内病历号（唯一标识）
+    doctor_name = db.Column(db.String(100))  # 医生姓名
+    patient_name = db.Column(db.String(100))  # 患者姓名
+    gender = db.Column(db.String(10))  # 性别：男/女
+    age = db.Column(db.String(50))  # 年龄
+    birth_date = db.Column(db.String(50))  # 出生日期
+    ethnicity = db.Column(db.String(50))  # 民族
+    occupation = db.Column(db.String(100))  # 职业
+    phone = db.Column(db.String(50))  # 联系电话
+    address = db.Column(db.Text)  # 家庭住址
+    visit_date = db.Column(db.String(50))  # 就诊日期
     
     # 关系
     uploader = db.relationship('User', backref='patients')
@@ -262,6 +276,8 @@ class OralImage(db.Model):
     patient_id = db.Column(db.Integer, db.ForeignKey('patient.id'), nullable=False)
     annotator_id = db.Column(db.Integer, db.ForeignKey('user.id'))  # 标注者
     image_path = db.Column(db.String(255), nullable=False)
+    image_type = db.Column(db.String(20), default='intraoral')  # 图片类型：facial(面部图片), intraoral(口腔内图片)
+    photo_type = db.Column(db.String(50))  # 面部图片子类型：frontal(正面照), lateral(侧面照), smile(微笑照)；口腔内为null
     is_completed = db.Column(db.Boolean, default=False)  # 是否完成标注
     # 审核字段
     review_status = db.Column(db.String(20), default=None)  # None(未完成), pending(待审核), approved(已通过), rejected(已驳回)
@@ -278,10 +294,229 @@ class OralImage(db.Model):
     reviewer = db.relationship('User', backref='reviewed_oral_images', foreign_keys=[reviewer_id])
 
 class Annotation(db.Model):
+    """口腔图片标注模型 - 支持详细的正畸标注"""
     id = db.Column(db.Integer, primary_key=True)
     oral_image_id = db.Column(db.Integer, db.ForeignKey('oral_image.id'), nullable=False)
-    lesion_type = db.Column(db.String(50), nullable=False)  # 病灶类型
-    color = db.Column(db.String(20), nullable=False)  # 标注颜色
-    points = db.Column(db.Text, nullable=False)  # 点序列JSON: [{"x": 0.1, "y": 0.2}, ...]
-    notes = db.Column(db.Text)  # 备注
+    
+    # 标注基本信息
+    annotation_type = db.Column(db.String(50), nullable=False)  # 标注类型：tooth_position(牙位), tooth_disease(牙体疾病), periodontal(牙周疾病), restoration(修复体), developmental(发育异常), dentition(牙列异常)
+    
+    # 牙位标注（适用于所有类型）
+    tooth_position = db.Column(db.String(20))  # 牙位：如"11", "21", "A1", "多生牙", "融合牙"
+    
+    # 几何数据
+    points = db.Column(db.Text)  # 点序列JSON: [{"x": 0.1, "y": 0.2}, ...] - 用于边界、病变部位勾画
+    color = db.Column(db.String(20))  # 标注颜色（用于显示）
+    
+    # 标注详细属性（JSON格式存储，根据annotation_type不同存储不同结构）
+    # 结构示例见下方注释
+    attributes = db.Column(db.Text)  # JSON格式存储详细属性
+    
+    # 备注
+    notes = db.Column(db.Text)  # 额外备注
+    
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+class FacialAnnotation(db.Model):
+    """面部图片标注模型 - 用于面部特征点标注（统一标注所有面部图片）"""
+    id = db.Column(db.Integer, primary_key=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey('patient.id'), nullable=False)  # 关联到患者，而不是单张图片
+    
+    # 标注数据（JSON格式，按照片类型组织）
+    # 结构: {
+    #   "frontal": {"annotation_data": {...}, "landmark_points": [...], "measurements": {...}},
+    #   "lateral": {"annotation_data": {...}, "landmark_points": [...], "measurements": {...}},
+    #   "smile": {"annotation_data": {...}, "landmark_points": [...], "measurements": {...}}
+    # }
+    annotations_by_type = db.Column(db.Text)  # JSON格式存储所有照片类型的标注数据
+    
+    # 备注
+    notes = db.Column(db.Text)
+    
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # 关系
+    patient = db.relationship('Patient', backref='facial_annotation')
+
+"""
+FacialAnnotation.annotation_data JSON结构说明：
+
+1. frontal (正面照):
+{
+    "symmetry": {
+        "status": "对称/不对称",
+        "asymmetric_parts": ["额部", "眼部", ...],  # 不对称部位
+        "difference_mm": "2"  # 不对称差异程度
+    },
+    "lip_static": {
+        "lip_shape": "正常/厚唇/薄唇/唇短缩",
+        "closure": "闭合/唇闭合不全",
+        "coverage": "覆盖牙冠1/3/覆盖过多/覆盖不足",
+        "exposure_mm": "2"  # 暴露牙冠长度
+    },
+    "chin": {
+        "labiomental_groove": "深/不明显/平坦",
+        "tension": "闭嘴紧张",
+        "tension_degree": "轻度/中度/重度",
+        "mental_fossa": "无/浅/深",
+        "fossa_depth": "轻度/中度/重度"
+    }
+}
+
+2. lateral (侧面照):
+{
+    "profile_type": "直面型/凸面型/凹面型",
+    "dominant_factor": "上颌前突/下颌后缩/双颌前突/下颌前突",
+    "vertical_type": "低角/均角/高角",
+    "middle_third": {
+        "status": "协调/凹陷/前突/过长/过短"
+    },
+    "lower_third": {
+        "status": "协调/过短/过长"
+    }
+}
+
+3. smile (微笑照):
+{
+    "occlusal_plane": {
+        "status": "正常/偏斜",
+        "cant_direction": "左侧高/右侧高"
+    },
+    "lip_dynamic": {
+        "exposure_status": "露齿正常/露齿过少/露齿过多"
+    },
+    "gingival_smile": {
+        "has_exposure": true,
+        "degree": "轻度/中度/重度",  # ≤1mm/1-2mm/>2mm
+        "exposure_mm": "2"
+    },
+    "smile_line": {
+        "type": "低笑线/中笑线/高笑线",
+        "symmetry": "对称/不对称",
+        "cant_direction": "左侧高/右侧高"
+    },
+    "midline": {
+        "upper": {
+            "aligned": false,
+            "deviation_direction": "左/右",
+            "deviation_mm": "1"
+        },
+        "lower": {
+            "aligned": false,
+            "deviation_direction": "左/右",
+            "deviation_mm": "1"
+        },
+        "coordination": {
+            "aligned": false,
+            "offset_mm": "2",
+            "offset_direction": "上中线偏左/上中线偏右"
+        }
+    }
+}
+"""
+
+"""
+Annotation.attributes JSON结构说明：
+
+1. tooth_position (牙位标注):
+{
+    "dentition_type": "permanent/mixed/deciduous",  # 恒牙列/混合牙列/乳牙列
+    "tooth_number": "11",  # 牙位编号
+    "eruption_status": "未萌出/萌出中/完全萌出",
+    "impaction": {  # 阻生情况（恒牙）
+        "has_impaction": true,
+        "position": "水平阻生/近中阻生/远中阻生",
+        "degree": "轻度/中度/重度"
+    },
+    "shedding": {  # 脱落情况（乳牙）
+        "status": "未脱落/部分脱落/完全脱落"
+    }
+}
+
+2. tooth_disease (牙体疾病):
+{
+    "disease_type": "caries/defect/tetracycline/fluorosis/demineralization/crack/wear",  # 龋齿/牙体缺损/四环素牙/氟斑牙/牙面脱矿/釉质裂纹/磨损
+    "caries": {  # 龋齿
+        "degree": "浅龋/中龋/深龋"
+    },
+    "defect": {  # 牙体缺损
+        "range": "小范围/中范围/大范围",
+        "reason": "外伤/龋坏/磨损/酸蚀/发育异常"
+    },
+    "tetracycline": {  # 四环素牙
+        "color_degree": "轻度/中度/重度",
+        "color_range": "局部/全部"
+    },
+    "fluorosis": {  # 氟斑牙
+        "type": "白垩型/着色型/缺损型",
+        "range": "单个牙/多个牙/全口牙"
+    },
+    "wear": {  # 磨损
+        "degree": "轻度/中度/重度"
+    }
+}
+
+3. periodontal (牙周疾病):
+{
+    "disease_type": "gingivitis/recession",  # 牙龈炎症/牙龈退缩
+    "gingivitis": {  # 牙龈炎症
+        "degree": "轻度/中度/重度",
+        "color": "正常色/淡红色→鲜红色/鲜红色→暗红色/暗红色→紫红色/瘀斑或苍白",
+        "shape": "正常形态/龈乳头轻度水肿/龈乳头明显肿胀/牙龈整体肿胀"
+    },
+    "recession": {  # 牙龈退缩
+        "location": "唇颊侧/舌腭侧",
+        "degree": "轻度/中度/重度",
+        "root_exposure": "部分暴露/完全暴露"
+    }
+}
+
+4. restoration (修复体):
+{
+    "type": "filling/inlay/crown/veneer/bridge/implant",  # 充填体/嵌体/全冠/贴面/固定桥/种植体
+    "material": "树脂/瓷/金属/玻璃离子/水门汀/烤瓷/全瓷",
+    "subtype": ""  # 具体类型，如"种植体基台"、"种植体上部修复体"
+}
+
+5. developmental (发育异常):
+{
+    "anomaly_type": "number/morphology/eruption",  # 数目异常/形态异常/萌出异常
+    "number": {  # 数目异常
+        "type": "多生牙/缺牙"
+    },
+    "morphology": {  # 形态异常
+        "type": "畸形中央尖/牙中牙/融合牙/双生牙/过小牙/过大牙"
+    },
+    "eruption": {  # 萌出异常
+        "type": "萌出过早/萌出过迟/异位萌出",
+        "ectopic_direction": "唇向/舌向/颊向/腭向"  # 异位方向
+    }
+}
+
+6. dentition (牙列异常):
+{
+    "anomaly_type": "crowding/spacing/anterior_crossbite/deep_overjet/deep_overbite/posterior_crossbite/scissor_bite",
+    # 牙列拥挤/牙列间隙/前牙反合/前牙深覆盖/前牙深覆合/后牙反合/后牙锁合
+    "crowding": {  # 牙列拥挤
+        "degree": "轻度/中度/重度",
+        "space_discrepancy_mm": "4"  # 牙弓间隙差(mm)
+    },
+    "spacing": {  # 牙列间隙
+        "degree": "轻度/中度/重度",
+        "total_space_mm": "5"  # 间隙总量(mm)
+    },
+    "anterior_crossbite": {  # 前牙反合
+        "degree": "轻度/中度/重度",
+        "coverage_mm": "2"  # 下前牙覆盖上前牙(mm)
+    },
+    "deep_overjet": {  # 前牙深覆盖
+        "degree": "轻度/中度/重度",
+        "overjet_mm": "4"  # 覆盖(mm)
+    },
+    "deep_overbite": {  # 前牙深覆合
+        "degree": "轻度/中度/重度"
+    }
+}
+"""

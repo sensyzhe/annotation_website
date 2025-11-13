@@ -1,0 +1,986 @@
+/**
+ * 统一面部图片标注系统
+ * 支持同时标注所有面部图片（正面照、侧面照、微笑照）
+ * 使用ES5语法确保兼容性
+ */
+
+function FacialAnnotationUnifiedSystem(config) {
+    var self = this;
+    
+    this.patientId = config.patientId;
+    this.saveUrl = config.saveUrl;
+    this.loadUrl = config.loadUrl;
+    this.completeUrl = config.completeUrl;
+    
+    // 当前状态
+    this.currentPhotoType = null;  // 'frontal', 'lateral', 'smile'
+    this.currentImageId = null;
+    this.currentCanvas = null;
+    this.currentCtx = null;
+    this.currentImage = null;
+    
+    // 标注数据（按照片类型组织）
+    // {
+    //   "frontal": {"landmark_points": [...], "annotation_data": {...}},
+    //   "lateral": {"landmark_points": [...], "annotation_data": {...}},
+    //   "smile": {"landmark_points": [...], "annotation_data": {...}}
+    // }
+    this.annotations = {
+        frontal: {landmark_points: [], annotation_data: {}},
+        lateral: {landmark_points: [], annotation_data: {}},
+        smile: {landmark_points: [], annotation_data: {}}
+    };
+    
+    this.init();
+}
+
+// 初始化
+FacialAnnotationUnifiedSystem.prototype.init = function() {
+    this.initTabs();
+    this.initImageSwitching();
+    this.initForm();
+    this.loadAnnotations();
+};
+
+// 初始化标签页
+FacialAnnotationUnifiedSystem.prototype.initTabs = function() {
+    var self = this;
+    
+    // 标签页切换事件
+    $('#photoTypeTabs button').on('shown.bs.tab', function(e) {
+        var photoType = $(e.target).data('photo-type');
+        self.switchPhotoType(photoType);
+    });
+    
+    // 初始化第一个标签页
+    var firstTab = $('#photoTypeTabs button.active');
+    if (firstTab.length > 0) {
+        var photoType = firstTab.data('photo-type');
+        this.switchPhotoType(photoType);
+    }
+};
+
+// 切换照片类型
+FacialAnnotationUnifiedSystem.prototype.switchPhotoType = function(photoType) {
+    this.currentPhotoType = photoType;
+    
+    // 更新特征点类型下拉框
+    this.updateLandmarkTypeSelect(photoType);
+    
+    // 初始化当前类型的第一个图片
+    var imageList = $('#' + photoType + '-image-list .image-list-item.active');
+    if (imageList.length > 0) {
+        var imageId = imageList.data('image-id');
+        var imagePath = imageList.data('image-path');
+        this.switchImage(photoType, imageId, imagePath);
+    }
+    
+    // 更新表单（这会填充已加载的数据）
+    this.updateForm(photoType);
+    
+    // 更新特征点列表和重绘（确保显示已加载的特征点）
+    this.updateLandmarksList();
+    this.redrawCanvas();
+};
+
+// 初始化图片切换
+FacialAnnotationUnifiedSystem.prototype.initImageSwitching = function() {
+    var self = this;
+    
+    // 图片列表点击事件
+    $('.image-list-item').click(function(e) {
+        e.preventDefault();
+        var photoType = $(this).closest('[data-photo-type]').data('photo-type') || 
+                       $(this).closest('.tab-pane').data('photo-type');
+        var imageId = $(this).data('image-id');
+        var imagePath = $(this).data('image-path');
+        
+        // 更新活动状态
+        $(this).siblings().removeClass('active');
+        $(this).addClass('active');
+        
+        self.switchImage(photoType, imageId, imagePath);
+    });
+};
+
+// 切换图片
+FacialAnnotationUnifiedSystem.prototype.switchImage = function(photoType, imageId, imagePath) {
+    this.currentPhotoType = photoType;
+    this.currentImageId = imageId;
+    
+    var canvasId = photoType + '-canvas';
+    var imageId = photoType + '-image';
+    
+    this.currentCanvas = document.getElementById(canvasId);
+    this.currentCtx = this.currentCanvas.getContext('2d');
+    this.currentImage = document.getElementById(imageId);
+    
+    // 更新图片源
+    this.currentImage.src = imagePath;
+    
+    // 初始化Canvas
+    var self = this;
+    if (this.currentImage.complete) {
+        this.resizeCanvas();
+    } else {
+        this.currentImage.onload = function() {
+            self.resizeCanvas();
+        };
+    }
+    
+    // 绑定Canvas事件
+    this.initCanvasEvents();
+    
+    // 重绘特征点
+    this.redrawCanvas();
+};
+
+// 初始化Canvas事件
+FacialAnnotationUnifiedSystem.prototype.initCanvasEvents = function() {
+    var self = this;
+    
+    // 移除旧的事件监听器（通过克隆节点）
+    if (this.currentCanvas) {
+        var newCanvas = this.currentCanvas.cloneNode(true);
+        this.currentCanvas.parentNode.replaceChild(newCanvas, this.currentCanvas);
+        this.currentCanvas = newCanvas;
+        this.currentCtx = this.currentCanvas.getContext('2d');
+        
+        // 重新绑定点击事件
+        this.currentCanvas.addEventListener('click', function(e) {
+            self.handleCanvasClick(e);
+        });
+    }
+};
+
+// 调整Canvas大小
+FacialAnnotationUnifiedSystem.prototype.resizeCanvas = function() {
+    if (!this.currentCanvas || !this.currentImage) return;
+    
+    this.currentCanvas.width = this.currentImage.width;
+    this.currentCanvas.height = this.currentImage.height;
+    this.redrawCanvas();
+};
+
+// 处理Canvas点击
+FacialAnnotationUnifiedSystem.prototype.handleCanvasClick = function(e) {
+    if (!this.currentPhotoType) {
+        console.warn('[特征点标记] 当前照片类型未设置');
+        return;
+    }
+    
+    var coords = this.getCanvasCoords(e);
+    var landmarkType = $('#landmarkType').val();
+    
+    if (!landmarkType) {
+        alert('请先选择特征点类型');
+        return;
+    }
+    
+    // 确保annotations结构存在
+    if (!this.annotations[this.currentPhotoType]) {
+        this.annotations[this.currentPhotoType] = {
+            landmark_points: [],
+            annotation_data: {}
+        };
+    }
+    
+    var landmarkPoints = this.annotations[this.currentPhotoType].landmark_points;
+    
+    // 确保landmark_points是数组
+    if (!Array.isArray(landmarkPoints)) {
+        landmarkPoints = [];
+        this.annotations[this.currentPhotoType].landmark_points = landmarkPoints;
+    }
+    
+    // 检查是否已存在该类型的特征点
+    var existingIndex = -1;
+    for (var i = 0; i < landmarkPoints.length; i++) {
+        if (landmarkPoints[i].name === landmarkType) {
+            existingIndex = i;
+            break;
+        }
+    }
+    
+    // 转换为相对坐标
+    var relativeCoords = {
+        name: landmarkType,
+        x: coords.x / this.currentCanvas.width,
+        y: coords.y / this.currentCanvas.height
+    };
+    
+    if (existingIndex >= 0) {
+        // 更新现有特征点（同类型只能有一个）
+        landmarkPoints[existingIndex] = relativeCoords;
+        console.log('[特征点标记] 更新特征点:', landmarkType, relativeCoords);
+    } else {
+        // 添加新特征点（不同类型可以多个）
+        landmarkPoints.push(relativeCoords);
+        console.log('[特征点标记] 添加特征点:', landmarkType, relativeCoords);
+    }
+    
+    console.log('[特征点标记] 当前特征点数量:', landmarkPoints.length);
+    
+    this.redrawCanvas();
+    this.updateLandmarksList();
+};
+
+// 获取Canvas坐标
+FacialAnnotationUnifiedSystem.prototype.getCanvasCoords = function(e) {
+    var rect = this.currentCanvas.getBoundingClientRect();
+    return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
+    };
+};
+
+// 重绘Canvas
+FacialAnnotationUnifiedSystem.prototype.redrawCanvas = function() {
+    if (!this.currentCanvas || !this.currentCtx || !this.currentPhotoType) return;
+    
+    this.currentCtx.clearRect(0, 0, this.currentCanvas.width, this.currentCanvas.height);
+    
+    var landmarkPoints = this.annotations[this.currentPhotoType].landmark_points;
+    
+    // 绘制所有特征点
+    for (var i = 0; i < landmarkPoints.length; i++) {
+        this.drawLandmark(landmarkPoints[i]);
+    }
+};
+
+// 绘制单个特征点
+FacialAnnotationUnifiedSystem.prototype.drawLandmark = function(landmark) {
+    var x = landmark.x * this.currentCanvas.width;
+    var y = landmark.y * this.currentCanvas.height;
+    
+    // 绘制特征点
+    this.currentCtx.fillStyle = '#ff0000';
+    this.currentCtx.strokeStyle = '#ffffff';
+    this.currentCtx.lineWidth = 2;
+    
+    this.currentCtx.beginPath();
+    this.currentCtx.arc(x, y, 6, 0, 2 * Math.PI);
+    this.currentCtx.fill();
+    this.currentCtx.stroke();
+    
+    // 绘制标签
+    this.currentCtx.font = 'bold 12px Arial';
+    this.currentCtx.fillStyle = '#000000';
+    this.currentCtx.strokeStyle = '#ffffff';
+    this.currentCtx.lineWidth = 3;
+    
+    var textWidth = this.currentCtx.measureText(landmark.name).width;
+    var textX = x - textWidth / 2;
+    var textY = y - 15;
+    
+    // 绘制文字背景
+    this.currentCtx.strokeText(landmark.name, textX, textY);
+    this.currentCtx.fillText(landmark.name, textX, textY);
+};
+
+// 更新特征点类型下拉框
+FacialAnnotationUnifiedSystem.prototype.updateLandmarkTypeSelect = function(photoType) {
+    var select = $('#landmarkType');
+    select.empty();
+    
+    var options = [];
+    if (photoType === 'frontal') {
+        options = [
+            {value: '鼻尖', text: '鼻尖'},
+            {value: '人中', text: '人中'},
+            {value: '左口角', text: '左口角'},
+            {value: '右口角', text: '右口角'},
+            {value: '颏点', text: '颏点'},
+            {value: '左眼角', text: '左眼角'},
+            {value: '右眼角', text: '右眼角'}
+        ];
+    } else if (photoType === 'lateral') {
+        options = [
+            {value: '鼻根', text: '鼻根'},
+            {value: '鼻尖', text: '鼻尖'},
+            {value: '上唇点', text: '上唇点'},
+            {value: '下唇点', text: '下唇点'},
+            {value: '颏点', text: '颏点'},
+            {value: '耳屏', text: '耳屏'}
+        ];
+    } else if (photoType === 'smile') {
+        options = [
+            {value: '上牙龈线中点', text: '上牙龈线中点'},
+            {value: '下牙龈线中点', text: '下牙龈线中点'},
+            {value: '左笑线', text: '左笑线'},
+            {value: '右笑线', text: '右笑线'},
+            {value: '上中线', text: '上中线'},
+            {value: '下中线', text: '下中线'}
+        ];
+    }
+    
+    for (var i = 0; i < options.length; i++) {
+        select.append($('<option>', {
+            value: options[i].value,
+            text: options[i].text
+        }));
+    }
+};
+
+// 更新特征点列表
+FacialAnnotationUnifiedSystem.prototype.updateLandmarksList = function() {
+    if (!this.currentPhotoType) return;
+    
+    var container = $('#landmarksList');
+    var landmarkPoints = this.annotations[this.currentPhotoType].landmark_points;
+    var count = landmarkPoints.length;
+    
+    $('#landmarkCount').text(count);
+    
+    if (count === 0) {
+        container.html('<p class="text-muted small text-center mb-0">暂无特征点</p>');
+        return;
+    }
+    
+    var html = '';
+    for (var i = 0; i < landmarkPoints.length; i++) {
+        var landmark = landmarkPoints[i];
+        html += '<div class="card mb-1">';
+        html += '  <div class="card-body p-2">';
+        html += '    <div class="d-flex justify-content-between align-items-center">';
+        html += '      <span class="small">' + landmark.name + '</span>';
+        html += '      <button class="btn btn-sm btn-outline-danger" onclick="window.facialAnnotation.deleteLandmark(' + i + ')">';
+        html += '        <i class="bi bi-trash"></i>';
+        html += '      </button>';
+        html += '    </div>';
+        html += '  </div>';
+        html += '</div>';
+    }
+    
+    container.html(html);
+};
+
+// 删除特征点
+FacialAnnotationUnifiedSystem.prototype.deleteLandmark = function(index) {
+    if (!this.currentPhotoType) return;
+    
+    if (confirm('确定删除此特征点吗？')) {
+        var landmarkPoints = this.annotations[this.currentPhotoType].landmark_points;
+        landmarkPoints.splice(index, 1);
+        this.redrawCanvas();
+        this.updateLandmarksList();
+    }
+};
+
+// 初始化表单
+FacialAnnotationUnifiedSystem.prototype.initForm = function() {
+    // 表单将在switchPhotoType时更新
+};
+
+// 更新表单
+FacialAnnotationUnifiedSystem.prototype.updateForm = function(photoType) {
+    var formHtml = '';
+    
+    if (photoType === 'frontal') {
+        formHtml = this.getFrontalForm();
+    } else if (photoType === 'lateral') {
+        formHtml = this.getLateralForm();
+    } else if (photoType === 'smile') {
+        formHtml = this.getSmileForm();
+    }
+    
+    $('#annotationForm').html(formHtml);
+    
+    // 填充已有数据（使用setTimeout确保DOM已更新）
+    var self = this;
+    setTimeout(function() {
+        var annotationData = self.annotations[photoType].annotation_data;
+        console.log('[更新表单] 填充数据，类型:', photoType, '数据:', annotationData);
+        self.fillFormData(photoType, annotationData);
+    }, 50);
+};
+
+// 获取表单HTML
+FacialAnnotationUnifiedSystem.prototype.getFrontalForm = function() {
+    return '<form id="frontalForm">' +
+        '<div class="form-section">' +
+        '<h6>面部对称性</h6>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">对称状态</label>' +
+        '<select class="form-select form-select-sm" name="symmetry_status">' +
+        '<option value="对称">对称</option>' +
+        '<option value="不对称">不对称</option>' +
+        '</select>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">不对称部位</label>' +
+        '<div class="form-check form-check-inline">' +
+        '<input class="form-check-input" type="checkbox" name="asymmetric_parts" value="额部">' +
+        '<label class="form-check-label small">额部</label>' +
+        '</div>' +
+        '<div class="form-check form-check-inline">' +
+        '<input class="form-check-input" type="checkbox" name="asymmetric_parts" value="眼部（眼睑、眼裂）">' +
+        '<label class="form-check-label small">眼部（眼睑、眼裂）</label>' +
+        '</div>' +
+        '<div class="form-check form-check-inline">' +
+        '<input class="form-check-input" type="checkbox" name="asymmetric_parts" value="鼻部（鼻梁、鼻翼）">' +
+        '<label class="form-check-label small">鼻部（鼻梁、鼻翼）</label>' +
+        '</div>' +
+        '<div class="form-check form-check-inline">' +
+        '<input class="form-check-input" type="checkbox" name="asymmetric_parts" value="唇部（唇红缘、口角）">' +
+        '<label class="form-check-label small">唇部（唇红缘、口角）</label>' +
+        '</div>' +
+        '<div class="form-check form-check-inline">' +
+        '<input class="form-check-input" type="checkbox" name="asymmetric_parts" value="颊部（苹果肌区、面颊）">' +
+        '<label class="form-check-label small">颊部（苹果肌区、面颊）</label>' +
+        '</div>' +
+        '<div class="form-check form-check-inline">' +
+        '<input class="form-check-input" type="checkbox" name="asymmetric_parts" value="下颌部（下颌角、颏部）">' +
+        '<label class="form-check-label small">下颌部（下颌角、颏部）</label>' +
+        '</div>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">不对称差异程度(mm)</label>' +
+        '<input type="number" class="form-control form-control-sm" name="difference_mm" step="0.1" placeholder="请输入差异程度">' +
+        '</div>' +
+        '</div>' +
+        
+        '<div class="form-section">' +
+        '<h6>静态唇相关标注</h6>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">唇形</label>' +
+        '<select class="form-select form-select-sm" name="lip_shape">' +
+        '<option value="正常">正常</option>' +
+        '<option value="厚唇">厚唇</option>' +
+        '<option value="薄唇">薄唇</option>' +
+        '<option value="唇短缩">唇短缩</option>' +
+        '</select>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">唇闭合状态</label>' +
+        '<select class="form-select form-select-sm" name="lip_closure">' +
+        '<option value="闭合">闭合（双唇无缝隙）</option>' +
+        '<option value="唇闭合不全">唇闭合不全</option>' +
+        '</select>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">静态唇覆盖</label>' +
+        '<select class="form-select form-select-sm" name="lip_coverage">' +
+        '<option value="覆盖牙冠1/3">覆盖牙冠1/3（正常）</option>' +
+        '<option value="覆盖过多">覆盖过多（超过牙冠1/3）</option>' +
+        '<option value="覆盖不足">覆盖不足</option>' +
+        '<option value="覆盖过多，示齿不足">覆盖过多，示齿不足</option>' +
+        '</select>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">暴露牙冠长度(mm)</label>' +
+        '<input type="number" class="form-control form-control-sm" name="exposure_mm" step="0.1" placeholder="覆盖不足时填写">' +
+        '</div>' +
+        '</div>' +
+        
+        '<div class="form-section">' +
+        '<h6>颏部及周围形态标注</h6>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">颏唇沟</label>' +
+        '<select class="form-select form-select-sm" name="labiomental_groove">' +
+        '<option value="深">深</option>' +
+        '<option value="不明显">不明显</option>' +
+        '<option value="平坦">平坦</option>' +
+        '</select>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">闭嘴紧张</label>' +
+        '<select class="form-select form-select-sm" name="tension_degree">' +
+        '<option value="">无</option>' +
+        '<option value="轻度">轻度</option>' +
+        '<option value="中度">中度</option>' +
+        '<option value="重度">重度</option>' +
+        '</select>' +
+        '<small class="form-text text-muted">紧张时唇肌隆起程度</small>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">颏窝</label>' +
+        '<select class="form-select form-select-sm" name="mental_fossa">' +
+        '<option value="无">无</option>' +
+        '<option value="浅">浅</option>' +
+        '<option value="深">深</option>' +
+        '</select>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">颏窝深度</label>' +
+        '<select class="form-select form-select-sm" name="fossa_depth">' +
+        '<option value="">无</option>' +
+        '<option value="轻度">轻度（视觉评估）</option>' +
+        '<option value="中度">中度（视觉评估）</option>' +
+        '<option value="重度">重度（视觉评估）</option>' +
+        '</select>' +
+        '</div>' +
+        '</div>' +
+        
+        '<div class="mb-2">' +
+        '<label class="form-label small">备注</label>' +
+        '<textarea class="form-control form-control-sm" name="notes" rows="3" placeholder="可填写其他观察内容"></textarea>' +
+        '</div>' +
+        '</form>';
+};
+
+FacialAnnotationUnifiedSystem.prototype.getLateralForm = function() {
+    return '<form id="lateralForm">' +
+        '<div class="form-section">' +
+        '<h6>面部侧面型标注</h6>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">侧面型分类</label>' +
+        '<select class="form-select form-select-sm" name="profile_type">' +
+        '<option value="直面型">直面型</option>' +
+        '<option value="凸面型">凸面型</option>' +
+        '<option value="凹面型">凹面型</option>' +
+        '</select>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">侧面型主导因素</label>' +
+        '<select class="form-select form-select-sm" name="dominant_factor">' +
+        '<option value="上颌前突">上颌前突</option>' +
+        '<option value="下颌后缩">下颌后缩</option>' +
+        '<option value="双颌前突">双颌前突</option>' +
+        '<option value="下颌前突">下颌前突</option>' +
+        '</select>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">垂直类型</label>' +
+        '<select class="form-select form-select-sm" name="vertical_type">' +
+        '<option value="低角">低角</option>' +
+        '<option value="均角">均角</option>' +
+        '<option value="高角">高角</option>' +
+        '</select>' +
+        '</div>' +
+        '</div>' +
+        
+        '<div class="form-section">' +
+        '<h6>面部比例标注</h6>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">中1/3（眉弓-鼻底）</label>' +
+        '<select class="form-select form-select-sm" name="middle_third">' +
+        '<option value="协调">协调</option>' +
+        '<option value="凹陷">凹陷</option>' +
+        '<option value="前突">前突</option>' +
+        '<option value="过长">过长</option>' +
+        '<option value="过短">过短</option>' +
+        '</select>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">下1/3（鼻底-颏底）</label>' +
+        '<select class="form-select form-select-sm" name="lower_third">' +
+        '<option value="协调">协调</option>' +
+        '<option value="过短">过短</option>' +
+        '<option value="过长">过长</option>' +
+        '</select>' +
+        '</div>' +
+        '</div>' +
+        
+        '<div class="mb-2">' +
+        '<label class="form-label small">备注</label>' +
+        '<textarea class="form-control form-control-sm" name="notes" rows="3" placeholder="可填写其他观察内容"></textarea>' +
+        '</div>' +
+        '</form>';
+};
+
+FacialAnnotationUnifiedSystem.prototype.getSmileForm = function() {
+    return '<form id="smileForm">' +
+        '<div class="form-section">' +
+        '<h6>颌平面</h6>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">颌平面状态</label>' +
+        '<select class="form-select form-select-sm" name="occlusal_plane">' +
+        '<option value="正常">正常</option>' +
+        '<option value="偏斜">偏斜</option>' +
+        '</select>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">偏斜方向</label>' +
+        '<select class="form-select form-select-sm" name="cant_direction">' +
+        '<option value="">无偏斜</option>' +
+        '<option value="左侧高">左侧高</option>' +
+        '<option value="右侧高">右侧高</option>' +
+        '</select>' +
+        '</div>' +
+        '</div>' +
+        
+        '<div class="form-section">' +
+        '<h6>动态唇齿关系</h6>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">露齿状态</label>' +
+        '<select class="form-select form-select-sm" name="exposure_status">' +
+        '<option value="露齿正常">露齿正常（暴露牙冠1/2-2/3）</option>' +
+        '<option value="露齿过少">露齿过少（暴露牙冠<1/2）</option>' +
+        '<option value="露齿过多">露齿过多（暴露牙冠>2/3，甚至暴露牙根）</option>' +
+        '</select>' +
+        '</div>' +
+        '</div>' +
+        
+        '<div class="form-section">' +
+        '<h6>龈微笑标注</h6>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">露龈情况</label>' +
+        '<select class="form-select form-select-sm" name="gingival_exposure">' +
+        '<option value="无露龈">无露龈</option>' +
+        '<option value="有露龈">有露龈</option>' +
+        '</select>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">露龈程度</label>' +
+        '<select class="form-select form-select-sm" name="gingival_degree">' +
+        '<option value="">无露龈</option>' +
+        '<option value="轻度">轻度（≤1mm）</option>' +
+        '<option value="中度">中度（1-2mm）</option>' +
+        '<option value="重度">重度（>2mm）</option>' +
+        '</select>' +
+        '</div>' +
+        '</div>' +
+        
+        '<div class="form-section">' +
+        '<h6>笑线高度</h6>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">笑线类型</label>' +
+        '<select class="form-select form-select-sm" name="smile_line_type">' +
+        '<option value="低笑线">低笑线（微笑时仅暴露牙齿切端或牙合面，无牙龈暴露）</option>' +
+        '<option value="中笑线">中笑线（暴露牙齿大部分牙冠，牙龈暴露≤1mm）</option>' +
+        '<option value="高笑线">高笑线（暴露牙齿全部牙冠，牙龈暴露>1mm）</option>' +
+        '</select>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">笑线对称性</label>' +
+        '<select class="form-select form-select-sm" name="smile_symmetry">' +
+        '<option value="对称">左右对称（两侧暴露牙冠/牙龈高度一致）</option>' +
+        '<option value="不对称">不对称</option>' +
+        '</select>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">偏斜方向</label>' +
+        '<select class="form-select form-select-sm" name="smile_cant">' +
+        '<option value="">对称</option>' +
+        '<option value="左侧高">左侧高</option>' +
+        '<option value="右侧高">右侧高</option>' +
+        '</select>' +
+        '</div>' +
+        '</div>' +
+        
+        '<div class="form-section">' +
+        '<h6>中线标注（牙齿中线与面部中线对齐关系）</h6>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">上牙中线</label>' +
+        '<div class="form-check">' +
+        '<input class="form-check-input" type="radio" name="upper_midline" id="upper_midline_align" value="对齐">' +
+        '<label class="form-check-label small" for="upper_midline_align">与面部正中线对齐</label>' +
+        '</div>' +
+        '<div class="form-check">' +
+        '<input class="form-check-input" type="radio" name="upper_midline" id="upper_midline_deviation" value="偏斜">' +
+        '<label class="form-check-label small" for="upper_midline_deviation">偏斜</label>' +
+        '</div>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">上中线偏斜方向</label>' +
+        '<select class="form-select form-select-sm" name="upper_deviation">' +
+        '<option value="">对齐</option>' +
+        '<option value="左">左</option>' +
+        '<option value="右">右</option>' +
+        '</select>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">上中线偏斜距离(mm)</label>' +
+        '<input type="number" class="form-control form-control-sm" name="upper_deviation_mm" step="0.1" placeholder="偏斜时填写">' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">下牙中线</label>' +
+        '<div class="form-check">' +
+        '<input class="form-check-input" type="radio" name="lower_midline" id="lower_midline_align" value="对齐">' +
+        '<label class="form-check-label small" for="lower_midline_align">与面部正中线对齐</label>' +
+        '</div>' +
+        '<div class="form-check">' +
+        '<input class="form-check-input" type="radio" name="lower_midline" id="lower_midline_deviation" value="偏斜">' +
+        '<label class="form-check-label small" for="lower_midline_deviation">偏斜</label>' +
+        '</div>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">下中线偏斜方向</label>' +
+        '<select class="form-select form-select-sm" name="lower_deviation">' +
+        '<option value="">对齐</option>' +
+        '<option value="左">左</option>' +
+        '<option value="右">右</option>' +
+        '</select>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">下中线偏斜距离(mm)</label>' +
+        '<input type="number" class="form-control form-control-sm" name="lower_deviation_mm" step="0.1" placeholder="偏斜时填写">' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">上下中线协调性</label>' +
+        '<div class="form-check">' +
+        '<input class="form-check-input" type="radio" name="midline_coordination" id="midline_align" value="对齐">' +
+        '<label class="form-check-label small" for="midline_align">对齐</label>' +
+        '</div>' +
+        '<div class="form-check">' +
+        '<input class="form-check-input" type="radio" name="midline_coordination" id="midline_offset" value="错开">' +
+        '<label class="form-check-label small" for="midline_offset">错开</label>' +
+        '</div>' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">错开距离(mm)</label>' +
+        '<input type="number" class="form-control form-control-sm" name="offset_mm" step="0.1" placeholder="错开时填写">' +
+        '</div>' +
+        '<div class="mb-2">' +
+        '<label class="form-label small">错开方向</label>' +
+        '<select class="form-select form-select-sm" name="offset_direction">' +
+        '<option value="">对齐</option>' +
+        '<option value="上中线偏左">上中线偏左相对下中线</option>' +
+        '<option value="上中线偏右">上中线偏右相对下中线</option>' +
+        '</select>' +
+        '</div>' +
+        '</div>' +
+        
+        '<div class="mb-2">' +
+        '<label class="form-label small">备注</label>' +
+        '<textarea class="form-control form-control-sm" name="notes" rows="3" placeholder="可填写其他观察内容"></textarea>' +
+        '</div>' +
+        '</form>';
+};
+
+// 填充表单数据
+FacialAnnotationUnifiedSystem.prototype.fillFormData = function(photoType, data) {
+    if (!data || typeof data !== 'object') {
+        console.log('[填充表单] 数据为空或格式不正确:', data);
+        return;
+    }
+    
+    var formId = '#' + photoType + 'Form';
+    var form = $(formId);
+    
+    if (!form.length) {
+        console.warn('[填充表单] 表单不存在:', formId);
+        return;
+    }
+    
+    console.log('[填充表单] 开始填充，表单ID:', formId, '数据:', data);
+    var filledCount = 0;
+    
+    for (var name in data) {
+        var value = data[name];
+        var field = form.find('[name="' + name + '"]');
+        
+        if (field.length > 0) {
+            var fieldType = field.attr('type');
+            
+            if (fieldType === 'checkbox') {
+                // 复选框：先取消所有选中，然后选中对应的值
+                form.find('[name="' + name + '"]').prop('checked', false);
+                if (Array.isArray(value)) {
+                    for (var i = 0; i < value.length; i++) {
+                        form.find('[name="' + name + '"][value="' + value[i] + '"]').prop('checked', true);
+                    }
+                } else if (value) {
+                    form.find('[name="' + name + '"][value="' + value + '"]').prop('checked', true);
+                }
+                filledCount++;
+            } else if (fieldType === 'radio') {
+                // 单选按钮
+                form.find('[name="' + name + '"][value="' + value + '"]').prop('checked', true);
+                filledCount++;
+            } else {
+                // 其他类型（select, input, textarea）
+                field.val(value);
+                filledCount++;
+            }
+        } else {
+            console.warn('[填充表单] 字段不存在:', name);
+        }
+    }
+    
+    console.log('[填充表单] 填充完成，填充了', filledCount, '个字段');
+};
+
+// 收集表单数据
+FacialAnnotationUnifiedSystem.prototype.collectFormData = function(photoType) {
+    var formId = '#' + photoType + 'Form';
+    var form = $(formId);
+    var data = {};
+    
+    if (!form.length) return data;
+    
+    form.find('input, select, textarea').each(function() {
+        var name = $(this).attr('name');
+        var value = $(this).val();
+        var type = $(this).attr('type');
+        
+        if (name) {
+            if (type === 'checkbox') {
+                // 复选框：收集所有选中的值
+                if (!data[name]) data[name] = [];
+                if ($(this).is(':checked')) {
+                    data[name].push(value);
+                }
+            } else if (type === 'radio') {
+                // 单选按钮：只收集选中的值
+                if ($(this).is(':checked')) {
+                    data[name] = value;
+                }
+            } else {
+                // 其他类型（select, input, textarea）
+                data[name] = value;
+            }
+        }
+    });
+    
+    return data;
+};
+
+// 加载标注数据
+FacialAnnotationUnifiedSystem.prototype.loadAnnotations = function() {
+    var self = this;
+    
+    // 初始化默认数据结构
+    var defaultAnnotations = {
+        frontal: {landmark_points: [], annotation_data: {}},
+        lateral: {landmark_points: [], annotation_data: {}},
+        smile: {landmark_points: [], annotation_data: {}}
+    };
+    
+    $.ajax({
+        url: this.loadUrl,
+        type: 'GET',
+        success: function(response) {
+            console.log('[加载标注] 收到响应:', response);
+            
+            if (response && (response.success !== false) && response.annotations) {
+                // 合并加载的数据和默认数据，确保结构完整
+                self.annotations = {};
+                for (var photoType in defaultAnnotations) {
+                    if (response.annotations[photoType]) {
+                        self.annotations[photoType] = {
+                            landmark_points: response.annotations[photoType].landmark_points || [],
+                            annotation_data: response.annotations[photoType].annotation_data || {}
+                        };
+                    } else {
+                        self.annotations[photoType] = defaultAnnotations[photoType];
+                    }
+                }
+                
+                console.log('[加载标注] 数据加载成功:', self.annotations);
+                
+                // 加载备注
+                if (response.notes) {
+                    $('[name="notes"]').val(response.notes);
+                }
+            } else {
+                // 如果响应格式不正确，使用默认数据
+                console.warn('[加载标注] 响应格式不正确，使用默认数据。响应:', response);
+                self.annotations = defaultAnnotations;
+            }
+            
+            // 更新当前类型的表单和重绘（无论是否加载成功，都要更新）
+            if (self.currentPhotoType) {
+                console.log('[加载标注] 更新表单和重绘，当前类型:', self.currentPhotoType);
+                self.updateForm(self.currentPhotoType);
+                self.redrawCanvas();
+                self.updateLandmarksList();
+            } else {
+                console.warn('[加载标注] currentPhotoType 未设置，等待切换照片类型');
+            }
+        },
+        error: function(xhr, status, error) {
+            console.error('[加载标注] 加载失败:', error, '状态码:', xhr.status);
+            // 即使加载失败，也使用默认数据，确保系统可以正常使用
+            self.annotations = defaultAnnotations;
+            
+            // 更新当前类型的表单
+            if (self.currentPhotoType) {
+                self.updateForm(self.currentPhotoType);
+                self.redrawCanvas();
+                self.updateLandmarksList();
+            }
+            
+            // 显示错误提示（但不阻止使用）
+            if (xhr.status === 500) {
+                console.warn('[加载标注] 服务器错误，使用默认数据继续操作');
+            }
+        }
+    });
+};
+
+// 保存标注数据（返回Promise以便链式调用）
+FacialAnnotationUnifiedSystem.prototype.saveAnnotations = function(showAlert) {
+    var self = this;
+    // 默认不显示alert（用于completeAnnotation调用），如果showAlert为true则显示
+    showAlert = showAlert !== undefined ? showAlert : false;
+    
+    // 收集所有类型的表单数据
+    var annotationsByType = {};
+    for (var photoType in this.annotations) {
+        var formData = this.collectFormData(photoType);
+        annotationsByType[photoType] = {
+            landmark_points: this.annotations[photoType].landmark_points,
+            annotation_data: formData
+        };
+    }
+    
+    return $.ajax({
+        url: this.saveUrl,
+        type: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({
+            annotations_by_type: annotationsByType,
+            notes: $('[name="notes"]').val() || ''
+        }),
+        success: function(response) {
+            if (response.success) {
+                if (showAlert) {
+                    alert('面部标注保存成功！');
+                } else {
+                    console.log('面部标注保存成功');
+                }
+            } else {
+                alert('保存失败：' + response.message);
+            }
+        },
+        error: function(xhr, status, error) {
+            var errorMsg = '保存失败，请重试。';
+            if (xhr.responseJSON && xhr.responseJSON.message) {
+                errorMsg = '保存失败：' + xhr.responseJSON.message;
+            } else if (xhr.status === 0) {
+                errorMsg = '网络错误，请检查网络连接';
+            } else {
+                errorMsg = '保存失败：' + error + ' (状态码: ' + xhr.status + ')';
+            }
+            alert(errorMsg);
+        }
+    });
+};
+
+// 完成标注
+FacialAnnotationUnifiedSystem.prototype.completeAnnotation = function() {
+    var self = this;
+    
+    // 先保存当前数据，等待保存完成后再执行完成操作
+    this.saveAnnotations().then(function() {
+        // 保存成功后，标记为完成
+        return $.ajax({
+            url: self.completeUrl,
+            type: 'POST',
+            success: function(response) {
+                if (response.success) {
+                    alert('面部标注完成并提交审核成功！');
+                    // 使用配置中的跳转URL，如果没有则使用默认URL（包含/annotation前缀）
+                    var redirectUrl = self.redirectUrl || ('/annotation/patient/' + self.patientId);
+                    window.location.href = redirectUrl;
+                } else {
+                    alert('提交审核失败：' + response.message);
+                }
+            },
+            error: function(xhr, status, error) {
+                var errorMsg = '提交审核失败，请重试';
+                if (xhr.responseJSON && xhr.responseJSON.message) {
+                    errorMsg = '提交审核失败：' + xhr.responseJSON.message;
+                } else if (xhr.status === 0) {
+                    errorMsg = '网络错误，请检查网络连接';
+                }
+                alert(errorMsg);
+            }
+        });
+    }).fail(function(xhr, status, error) {
+        // 保存失败，不执行完成操作
+        console.error('保存失败，无法完成标注', error);
+    });
+};

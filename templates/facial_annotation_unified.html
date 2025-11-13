@@ -1,0 +1,307 @@
+{% extends "base.html" %}
+{% set frontal_images = patient.oral_images|selectattr('image_type', 'equalto', 'facial')|selectattr('photo_type', 'equalto', 'frontal')|list %}
+{% set lateral_images = patient.oral_images|selectattr('image_type', 'equalto', 'facial')|selectattr('photo_type', 'equalto', 'lateral')|list %}
+{% set smile_images = patient.oral_images|selectattr('image_type', 'equalto', 'facial')|selectattr('photo_type', 'equalto', 'smile')|list %}
+
+{% block title %}面部图片统一标注 - 正畸资料标注系统{% endblock %}
+
+{% block extra_css %}
+<style>
+    body {
+        font-size: 13px;
+    }
+    
+    .image-tab-content {
+        position: relative;
+        display: inline-block;
+        max-width: 100%;
+        border: 2px solid #dee2e6;
+        border-radius: 8px;
+        overflow: hidden;
+        background: #f8f9fa;
+    }
+    
+    .facial-image {
+        max-width: 100%;
+        height: auto;
+        display: block;
+    }
+    
+    .facial-canvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        cursor: crosshair;
+    }
+    
+    .sidebar {
+        position: sticky;
+        top: 20px;
+        max-height: calc(100vh - 100px);
+        overflow-y: auto;
+    }
+    
+    .form-section {
+        background: #f8f9fa;
+        padding: 15px;
+        border-radius: 6px;
+        margin-bottom: 15px;
+    }
+    
+    .photo-type-badge {
+        font-size: 14px;
+        padding: 8px 16px;
+    }
+    
+    .image-list-item {
+        cursor: pointer;
+        padding: 8px;
+        border: 2px solid transparent;
+        border-radius: 4px;
+        margin-bottom: 5px;
+    }
+    
+    .image-list-item:hover {
+        background: #f0f0f0;
+    }
+    
+    .image-list-item.active {
+        border-color: #007bff;
+        background: #e7f3ff;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-3">
+    <!-- 顶部信息栏 -->
+    <div class="row mb-3">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-body py-2">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h5 class="mb-0">
+                                <i class="bi bi-person-square"></i> 面部图片统一标注 
+                                <span class="badge bg-primary">病历号: {{ patient.internal_record_id }}</span>
+                            </h5>
+                        </div>
+                        <div class="btn-group">
+                            <button type="button" class="btn btn-sm btn-success" id="saveBtn">
+                                <i class="bi bi-save"></i> 保存
+                            </button>
+                            <button type="button" class="btn btn-sm btn-primary" id="completeBtn">
+                                <i class="bi bi-check-circle"></i> 完成标注
+                            </button>
+                            <a href="{{ url_for('main.view_patient', patient_id=patient.id) }}" class="btn btn-sm btn-outline-secondary">
+                                <i class="bi bi-arrow-left"></i> 返回
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="row">
+        <!-- 左侧：图片标注区域 -->
+        <div class="col-md-8">
+            <div class="card">
+                <div class="card-header bg-light">
+                    <h6 class="mb-0"><i class="bi bi-image"></i> 面部图片标注区域</h6>
+                </div>
+                <div class="card-body">
+                    <!-- 照片类型标签页 -->
+                    <ul class="nav nav-tabs mb-3" id="photoTypeTabs" role="tablist">
+                        {% if frontal_images %}
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link active" id="frontal-tab" data-bs-toggle="tab" data-bs-target="#frontal-pane" type="button" role="tab" data-photo-type="frontal">
+                                正面照 ({{ frontal_images|length }})
+                            </button>
+                        </li>
+                        {% endif %}
+                        {% if lateral_images %}
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link" id="lateral-tab" data-bs-toggle="tab" data-bs-target="#lateral-pane" type="button" role="tab" data-photo-type="lateral">
+                                侧面照 ({{ lateral_images|length }})
+                            </button>
+                        </li>
+                        {% endif %}
+                        {% if smile_images %}
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link" id="smile-tab" data-bs-toggle="tab" data-bs-target="#smile-pane" type="button" role="tab" data-photo-type="smile">
+                                微笑照 ({{ smile_images|length }})
+                            </button>
+                        </li>
+                        {% endif %}
+                    </ul>
+                    
+                    <!-- 标签页内容 -->
+                    <div class="tab-content" id="photoTypeTabContent">
+                        <!-- 正面照 -->
+                        {% if frontal_images %}
+                        <div class="tab-pane fade show active" id="frontal-pane" role="tabpanel" data-photo-type="frontal">
+                            <div class="row mb-3">
+                                <div class="col-md-3">
+                                    <div class="list-group" id="frontal-image-list">
+                                        {% for img in frontal_images %}
+                                        <a href="#" class="list-group-item list-group-item-action image-list-item {% if loop.first %}active{% endif %}" 
+                                           data-image-id="{{ img.id }}" data-image-path="{{ url_for('static', filename=img.image_path) }}">
+                                            正面照 #{{ loop.index }}
+                                        </a>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                                <div class="col-md-9 text-center" style="background: #f8f9fa;">
+                                    <div class="image-tab-content" id="frontal-image-container">
+                                        <img src="{{ url_for('static', filename=frontal_images[0].image_path) }}" 
+                                             class="facial-image" id="frontal-image" alt="正面照">
+                                        <canvas class="facial-canvas" id="frontal-canvas"></canvas>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        {% endif %}
+                        
+                        <!-- 侧面照 -->
+                        {% if lateral_images %}
+                        <div class="tab-pane fade" id="lateral-pane" role="tabpanel" data-photo-type="lateral">
+                            <div class="row mb-3">
+                                <div class="col-md-3">
+                                    <div class="list-group" id="lateral-image-list">
+                                        {% for img in lateral_images %}
+                                        <a href="#" class="list-group-item list-group-item-action image-list-item {% if loop.first %}active{% endif %}" 
+                                           data-image-id="{{ img.id }}" data-image-path="{{ url_for('static', filename=img.image_path) }}">
+                                            侧面照 #{{ loop.index }}
+                                        </a>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                                <div class="col-md-9 text-center" style="background: #f8f9fa;">
+                                    <div class="image-tab-content" id="lateral-image-container">
+                                        <img src="{{ url_for('static', filename=lateral_images[0].image_path) }}" 
+                                             class="facial-image" id="lateral-image" alt="侧面照">
+                                        <canvas class="facial-canvas" id="lateral-canvas"></canvas>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        {% endif %}
+                        
+                        <!-- 微笑照 -->
+                        {% if smile_images %}
+                        <div class="tab-pane fade" id="smile-pane" role="tabpanel" data-photo-type="smile">
+                            <div class="row mb-3">
+                                <div class="col-md-3">
+                                    <div class="list-group" id="smile-image-list">
+                                        {% for img in smile_images %}
+                                        <a href="#" class="list-group-item list-group-item-action image-list-item {% if loop.first %}active{% endif %}" 
+                                           data-image-id="{{ img.id }}" data-image-path="{{ url_for('static', filename=img.image_path) }}">
+                                            微笑照 #{{ loop.index }}
+                                        </a>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                                <div class="col-md-9 text-center" style="background: #f8f9fa;">
+                                    <div class="image-tab-content" id="smile-image-container">
+                                        <img src="{{ url_for('static', filename=smile_images[0].image_path) }}" 
+                                             class="facial-image" id="smile-image" alt="微笑照">
+                                        <canvas class="facial-canvas" id="smile-canvas"></canvas>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="card-footer">
+                    <div class="alert alert-info mb-0 py-2">
+                        <small>
+                            <strong>操作说明：</strong>
+                            <i class="bi bi-cursor"></i> 点击图片标记特征点 | 
+                            <i class="bi bi-pencil"></i> 填写右侧表单 |
+                            <i class="bi bi-trash"></i> 点击特征点可删除
+                        </small>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 右侧：标注工具栏 -->
+        <div class="col-md-4">
+            <div class="sidebar">
+                <!-- 特征点工具 -->
+                <div class="card mb-3">
+                    <div class="card-header bg-primary text-white py-2">
+                        <h6 class="mb-0"><i class="bi bi-geo-alt"></i> 特征点标记</h6>
+                    </div>
+                    <div class="card-body p-2">
+                        <div class="mb-2">
+                            <label class="form-label small">选择特征点类型</label>
+                            <select class="form-select form-select-sm" id="landmarkType">
+                                <!-- 动态加载，根据当前照片类型 -->
+                            </select>
+                        </div>
+                        <div class="small text-muted">
+                            已标记特征点: <span id="landmarkCount">0</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 标注表单 -->
+                <div class="card mb-3">
+                    <div class="card-header bg-success text-white py-2">
+                        <h6 class="mb-0"><i class="bi bi-list-check"></i> 标注内容</h6>
+                    </div>
+                    <div class="card-body" id="annotationForm">
+                        <!-- 动态加载不同照片类型的表单 -->
+                    </div>
+                </div>
+                
+                <!-- 特征点列表 -->
+                <div class="card">
+                    <div class="card-header bg-secondary text-white py-2">
+                        <h6 class="mb-0">
+                            <i class="bi bi-list-ul"></i> 特征点列表
+                        </h6>
+                    </div>
+                    <div class="card-body p-2" id="landmarksList" style="max-height: 300px; overflow-y: auto;">
+                        <p class="text-muted small text-center mb-0">暂无特征点</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/facial_annotation_unified.js') }}"></script>
+<script>
+$(document).ready(function() {
+    // 初始化统一面部标注系统
+    window.facialAnnotation = new FacialAnnotationUnifiedSystem({
+        patientId: {{ patient.id }},
+        saveUrl: '{{ url_for("main.save_facial_annotations_unified", patient_id=patient.id) }}',
+        loadUrl: '{{ url_for("main.get_facial_annotations_unified", patient_id=patient.id) }}',
+        completeUrl: '{{ url_for("main.complete_facial_annotations", patient_id=patient.id) }}',
+        redirectUrl: '{{ url_for("main.view_patient", patient_id=patient.id) }}',
+        frontalImages: {{ frontal_images|map(attribute='id')|list|tojson }},
+        lateralImages: {{ lateral_images|map(attribute='id')|list|tojson }},
+        smileImages: {{ smile_images|map(attribute='id')|list|tojson }}
+    });
+    
+    // 保存按钮
+    $('#saveBtn').click(function() {
+        window.facialAnnotation.saveAnnotations(true);  // 传入true显示成功提示
+    });
+    
+    // 完成按钮
+    $('#completeBtn').click(function() {
+        if (confirm('确认完成此患者的所有面部图片标注吗？完成后将提交审核。')) {
+            window.facialAnnotation.completeAnnotation();
+        }
+    });
+});
+</script>
+{% endblock %}

@@ -36,7 +36,7 @@
     <!-- 审核状态栏（固定显示在顶部） -->
     <div class="card mb-3 {% if oral_image.review_status == 'rejected' %}border-danger{% elif oral_image.review_status == 'approved' %}border-success{% else %}border-secondary{% endif %}">
         <div class="card-header {% if oral_image.review_status == 'rejected' %}bg-danger text-white{% elif oral_image.review_status == 'approved' %}bg-success text-white{% else %}bg-secondary text-white{% endif %}">
-            <h6 class="mb-0"><i class="bi bi-clipboard-check"></i> 图片审核状态 - 病人 ID: {{ patient.patient_id }} 图片 #{{ oral_image.id }}</h6>
+            <h6 class="mb-0"><i class="bi bi-clipboard-check"></i> 图片审核状态 - 病历号: {{ patient.internal_record_id or '未填写' }} 图片 #{{ oral_image.id }}</h6>
         </div>
         <div class="card-body py-2">
             {% if oral_image.review_status == 'approved' %}

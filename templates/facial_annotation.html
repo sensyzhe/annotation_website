@@ -1,0 +1,236 @@
+{% extends "base.html" %}
+
+{% block title %}面部图片标注 - 正畸资料标注系统{% endblock %}
+
+{% block extra_css %}
+<style>
+    body {
+        font-size: 13px;
+    }
+    
+    #imageContainer {
+        position: relative;
+        display: inline-block;
+        max-width: 100%;
+        border: 2px solid #dee2e6;
+        border-radius: 8px;
+        overflow: hidden;
+    }
+    
+    #facialImage {
+        max-width: 100%;
+        height: auto;
+        display: block;
+    }
+    
+    #canvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        cursor: crosshair;
+    }
+    
+    .sidebar {
+        position: sticky;
+        top: 20px;
+        max-height: calc(100vh - 100px);
+        overflow-y: auto;
+    }
+    
+    .landmark-point {
+        position: absolute;
+        width: 8px;
+        height: 8px;
+        background: #ff0000;
+        border: 2px solid #fff;
+        border-radius: 50%;
+        cursor: pointer;
+        transform: translate(-50%, -50%);
+        z-index: 10;
+    }
+    
+    .landmark-point.selected {
+        background: #ffff00;
+        border-color: #000;
+    }
+    
+    .form-section {
+        background: #f8f9fa;
+        padding: 15px;
+        border-radius: 6px;
+        margin-bottom: 15px;
+    }
+    
+    .photo-type-badge {
+        font-size: 14px;
+        padding: 8px 16px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid mt-3">
+    <!-- 顶部信息栏 -->
+    <div class="row mb-3">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-body py-2">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h5 class="mb-0">
+                                <i class="bi bi-person-square"></i> 面部图片标注 
+                                <span class="badge bg-primary">病历号: {{ patient.internal_record_id }}</span>
+                                <span class="badge bg-info">图片 #{{ oral_image.id }}</span>
+                                {% if oral_image.photo_type == 'frontal' %}
+                                <span class="badge bg-success photo-type-badge">正面照</span>
+                                {% elif oral_image.photo_type == 'lateral' %}
+                                <span class="badge bg-warning photo-type-badge">侧面照</span>
+                                {% elif oral_image.photo_type == 'smile' %}
+                                <span class="badge bg-danger photo-type-badge">微笑照</span>
+                                {% endif %}
+                            </h5>
+                        </div>
+                        <div class="btn-group">
+                            <button type="button" class="btn btn-sm btn-success" id="saveBtn">
+                                <i class="bi bi-save"></i> 保存
+                            </button>
+                            <button type="button" class="btn btn-sm btn-primary" id="completeBtn">
+                                <i class="bi bi-check-circle"></i> 完成标注
+                            </button>
+                            <a href="{{ url_for('main.view_patient', patient_id=patient.id) }}" class="btn btn-sm btn-outline-secondary">
+                                <i class="bi bi-arrow-left"></i> 返回
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="row">
+        <!-- 左侧：图片标注区域 -->
+        <div class="col-md-8">
+            <div class="card">
+                <div class="card-header bg-light">
+                    <h6 class="mb-0"><i class="bi bi-image"></i> 面部图片标注区域</h6>
+                </div>
+                <div class="card-body text-center" style="background: #f8f9fa;">
+                    <div id="imageContainer">
+                        <img src="{{ url_for('static', filename=oral_image.image_path) }}" id="facialImage" alt="面部图片">
+                        <canvas id="canvas"></canvas>
+                    </div>
+                </div>
+                <div class="card-footer">
+                    <div class="alert alert-info mb-0 py-2">
+                        <small>
+                            <strong>操作说明：</strong>
+                            <i class="bi bi-cursor"></i> 点击图片标记特征点 | 
+                            <i class="bi bi-pencil"></i> 填写右侧表单 |
+                            <i class="bi bi-trash"></i> 点击特征点可删除
+                        </small>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 右侧：标注工具栏 -->
+        <div class="col-md-4">
+            <div class="sidebar">
+                <!-- 特征点工具 -->
+                <div class="card mb-3">
+                    <div class="card-header bg-primary text-white py-2">
+                        <h6 class="mb-0"><i class="bi bi-geo-alt"></i> 特征点标记</h6>
+                    </div>
+                    <div class="card-body p-2">
+                        <div class="mb-2">
+                            <label class="form-label small">选择特征点类型</label>
+                            <select class="form-select form-select-sm" id="landmarkType">
+                                {% if oral_image.photo_type == 'frontal' %}
+                                <option value="鼻尖">鼻尖</option>
+                                <option value="人中">人中</option>
+                                <option value="左口角">左口角</option>
+                                <option value="右口角">右口角</option>
+                                <option value="颏点">颏点</option>
+                                <option value="左眼角">左眼角</option>
+                                <option value="右眼角">右眼角</option>
+                                {% elif oral_image.photo_type == 'lateral' %}
+                                <option value="鼻根">鼻根</option>
+                                <option value="鼻尖">鼻尖</option>
+                                <option value="上唇点">上唇点</option>
+                                <option value="下唇点">下唇点</option>
+                                <option value="颏点">颏点</option>
+                                <option value="耳屏">耳屏</option>
+                                {% elif oral_image.photo_type == 'smile' %}
+                                <option value="上牙龈线中点">上牙龈线中点</option>
+                                <option value="下牙龈线中点">下牙龈线中点</option>
+                                <option value="左笑线">左笑线</option>
+                                <option value="右笑线">右笑线</option>
+                                <option value="上中线">上中线</option>
+                                <option value="下中线">下中线</option>
+                                {% endif %}
+                            </select>
+                        </div>
+                        <div class="small text-muted">
+                            已标记特征点: <span id="landmarkCount">0</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 标注表单 -->
+                <div class="card mb-3">
+                    <div class="card-header bg-success text-white py-2">
+                        <h6 class="mb-0"><i class="bi bi-list-check"></i> 标注内容</h6>
+                    </div>
+                    <div class="card-body" id="annotationForm">
+                        <!-- 动态加载不同照片类型的表单 -->
+                    </div>
+                </div>
+                
+                <!-- 特征点列表 -->
+                <div class="card">
+                    <div class="card-header bg-secondary text-white py-2">
+                        <h6 class="mb-0">
+                            <i class="bi bi-list-ul"></i> 特征点列表
+                        </h6>
+                    </div>
+                    <div class="card-body p-2" id="landmarksList" style="max-height: 300px; overflow-y: auto;">
+                        <p class="text-muted small text-center mb-0">暂无特征点</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/facial_annotation.js') }}"></script>
+<script>
+$(document).ready(function() {
+    // 初始化面部标注系统
+    window.facialAnnotation = new FacialAnnotationSystem({
+        canvasId: 'canvas',
+        imageElementId: 'facialImage',
+        patientId: {{ patient.id }},
+        oralImageId: {{ oral_image.id }},
+        photoType: '{{ oral_image.photo_type }}',
+        saveUrl: '{{ url_for("main.save_facial_annotations", patient_id=patient.id, image_id=oral_image.id) }}',
+        loadUrl: '{{ url_for("main.get_facial_annotations", patient_id=patient.id, image_id=oral_image.id) }}',
+        completeUrl: '{{ url_for("main.complete_oral_image", patient_id=patient.id, image_id=oral_image.id) }}',
+        redirectUrl: '{{ url_for("main.view_patient", patient_id=patient.id) }}'
+    });
+    
+    // 保存按钮
+    $('#saveBtn').click(function() {
+        window.facialAnnotation.saveAnnotations();
+    });
+    
+    // 完成按钮
+    $('#completeBtn').click(function() {
+        if (confirm('确认完成此面部图片的标注吗？完成后将提交审核。')) {
+            window.facialAnnotation.completeAnnotation();
+        }
+    });
+});
+</script>
+{% endblock %}

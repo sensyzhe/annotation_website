@@ -10,22 +10,108 @@
     <div class="card mb-4">
         <div class="card-body">
             <h5 class="card-title">添加新病人</h5>
-            <p class="text-muted small">请输入病人ID并上传病历图片和口腔图片</p>
+            <p class="text-muted small">请填写基本信息并上传病历图片和口腔图片</p>
             <form id="addPatientForm" enctype="multipart/form-data" onsubmit="return submitPatientForm(event);">
-                <div class="mb-3">
-                    <label class="form-label">病人ID <span class="text-danger">*</span></label>
-                    <input type="text" class="form-control" name="patient_id" placeholder="请输入病人唯一标识符" required>
-                    <div class="form-text">请输入病人的唯一标识符（如：P001, 202501001等）</div>
+                <!-- 基本信息（仅上传者可见） -->
+                <div class="card mb-3">
+                    <div class="card-header">
+                        <h6 class="mb-0"><i class="bi bi-shield-lock"></i> 基本信息（仅您可见，标注者无法查看）</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">医院名称</label>
+                                <input type="text" class="form-control" name="hospital_name" placeholder="医院名称">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">院内病历号 <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control" name="internal_record_id" placeholder="院内病历号" required>
+                                <div class="form-text">病历号将作为病人的唯一标识符</div>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">医生姓名</label>
+                                <input type="text" class="form-control" name="doctor_name" placeholder="医生姓名">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">患者姓名</label>
+                                <input type="text" class="form-control" name="patient_name" placeholder="患者姓名">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">性别</label>
+                                <div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="radio" name="gender" value="男" id="gender_male">
+                                        <label class="form-check-label" for="gender_male">男</label>
+                                    </div>
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="radio" name="gender" value="女" id="gender_female">
+                                        <label class="form-check-label" for="gender_female">女</label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">年龄</label>
+                                <input type="text" class="form-control" name="age" placeholder="年龄">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">出生日期</label>
+                                <input type="text" class="form-control" name="birth_date" placeholder="例如：2025.03.05">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">民族</label>
+                                <input type="text" class="form-control" name="ethnicity" placeholder="民族">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">职业</label>
+                                <input type="text" class="form-control" name="occupation" placeholder="职业">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">联系电话</label>
+                                <input type="text" class="form-control" name="phone" placeholder="联系电话">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">就诊日期</label>
+                                <input type="text" class="form-control" name="visit_date" placeholder="例如：2025.03.05">
+                            </div>
+                            <div class="col-12 mb-3">
+                                <label class="form-label">家庭住址</label>
+                                <textarea class="form-control" name="address" rows="2" placeholder="家庭住址"></textarea>
+                            </div>
+                        </div>
+                    </div>
                 </div>
+                
                 <div class="row mb-3">
                     <div class="col-md-6">
                         <label class="form-label">病历图片 <span class="text-danger">*</span></label>
-                        <input type="file" class="form-control" name="medical_images" accept="image/*" multiple required>
-                        <small class="form-text text-muted">支持选择多张病历图片</small>
+                        <input type="file" class="form-control" name="medical_images" accept="image/*" multiple required id="medical_images_input">
+                        <small class="form-text text-muted">支持选择多张病历图片，上传后可裁剪以保护隐私</small>
+                        <div id="medical_images_preview" class="mt-2" style="min-height: 50px; border: 1px dashed #ddd; padding: 10px; background-color: #f9f9f9;"></div>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label">口腔图片（可多选） <span class="text-danger">*</span></label>
-                        <input type="file" class="form-control" name="oral_images" accept="image/*" multiple required>
+                        <label class="form-label">面部图片（可多选） <span class="text-danger">*</span></label>
+                        <div class="mb-2">
+                            <label class="form-label small">正面照（可多选）</label>
+                            <input type="file" class="form-control form-control-sm" name="facial_frontal" accept="image/*" multiple id="facial_frontal_input">
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small">侧面照（可多选）</label>
+                            <input type="file" class="form-control form-control-sm" name="facial_lateral" accept="image/*" multiple id="facial_lateral_input">
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small">微笑照（可多选）</label>
+                            <input type="file" class="form-control form-control-sm" name="facial_smile" accept="image/*" multiple id="facial_smile_input">
+                        </div>
+                        <small class="form-text text-muted">面部照片用于面部特征分析，每种类型可上传多张</small>
+                        <div id="facial_images_preview" class="mt-2" style="min-height: 50px; border: 1px dashed #ddd; padding: 10px; background-color: #f9f9f9;"></div>
+                    </div>
+                </div>
+                <div class="row mb-3">
+                    <div class="col-md-12">
+                        <label class="form-label">口腔内图片（可多选） <span class="text-danger">*</span></label>
+                        <input type="file" class="form-control" name="oral_images" accept="image/*" multiple required id="oral_images_input">
+                        <small class="form-text text-muted">口腔内照片，支持多张上传，可裁剪以保护隐私</small>
+                        <div id="oral_images_preview" class="mt-2" style="min-height: 50px; border: 1px dashed #ddd; padding: 10px; background-color: #f9f9f9;"></div>
                     </div>
                 </div>
                 <button type="submit" class="btn btn-primary" id="submitBtn">
@@ -33,6 +119,30 @@
                 </button>
                 <span class="ms-2 text-muted" id="uploadStatus"></span>
             </form>
+            
+            <!-- 图片裁剪模态框 -->
+            <div class="modal fade" id="cropImageModal" tabindex="-1" aria-labelledby="cropImageModalLabel" aria-hidden="true">
+                <div class="modal-dialog modal-lg">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h5 class="modal-title" id="cropImageModalLabel">裁剪图片（保护隐私）</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="text-center mb-3">
+                                <canvas id="cropCanvas" style="max-width: 100%; border: 1px solid #ddd;"></canvas>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center">
+                                <button type="button" class="btn btn-secondary" id="resetCropBtn">重置</button>
+                                <div>
+                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                                    <button type="button" class="btn btn-primary" id="confirmCropBtn">确认裁剪</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
     {% endif %}
@@ -48,7 +158,9 @@
         {% set tab_index = tab_index + 1 %}
         <li class="nav-item">
             <button class="nav-link {% if tab_index == 0 %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#pending-oral" role="tab" aria-selected="{% if tab_index == 0 %}true{% else %}false{% endif %}">
-                待标注口腔图片 <span class="badge bg-info">{{ pending_oral_images|length }}</span>
+                待标注图片 
+                <span class="badge bg-info">{{ (pending_patients_list|length) if pending_patients_list is defined and pending_patients_list else 0 }}个患者</span>
+                <span class="badge bg-secondary">{{ pending_oral_images|length }}张图片</span>
             </button>
         </li>
         {% set tab_index = tab_index + 1 %}
@@ -95,7 +207,7 @@
                         <div class="card-body">
                             <h5 class="card-title">
                                 <span class="badge bg-primary">病历待标注</span>
-                                病人 ID: {{ record.patient.patient_id }}
+                                病历号: {{ record.patient.internal_record_id or '未填写' }}
                             </h5>
                             <p class="card-text small">
                                 上传者: {{ record.patient.uploader.username }}<br>
@@ -119,33 +231,93 @@
         <!-- 待标注口腔图片 -->
         <div class="tab-pane fade" id="pending-oral" role="tabpanel">
             <div class="row">
-                {% for image in pending_oral_images %}
-                <div class="col-md-4 mb-3">
-                    <div class="card border-success">
-                        <div class="card-body">
-                            <h5 class="card-title">
-                                <span class="badge bg-success">口腔图片待标注</span>
-                                病人 ID: {{ image.patient.patient_id }}
-                            </h5>
-                            <p class="card-text small">
-                                上传者: {{ image.patient.uploader.username }}<br>
-                                上传时间: {{ image.patient.created_at|beijing_time('%m-%d %H:%M') }}<br>
-                                图片序号: 第{{ loop.index }}张
-                            </p>
-                            <div class="mb-2">
-                                <img src="{{ url_for('static', filename=image.image_path) }}" class="img-fluid" style="max-height: 150px;">
+                {% if pending_patients_list is defined and pending_patients_list|length > 0 %}
+                    {% for group in pending_patients_list %}
+                    <div class="col-md-6 mb-3">
+                        <div class="card border-primary">
+                            <div class="card-header bg-light">
+                                <h5 class="card-title mb-0">
+                                    <span class="badge bg-primary">病历号: {{ group.patient.internal_record_id or '未填写' }}</span>
+                                </h5>
                             </div>
-                            <a href="{{ url_for('main.annotate_oral_image', patient_id=image.patient.id, image_id=image.id) }}" class="btn btn-sm btn-success">
-                                <i class="bi bi-image"></i> 标注图片
-                            </a>
+                            <div class="card-body">
+                                <p class="card-text small text-muted mb-2">
+                                    上传者: {{ group.patient.uploader.username }}<br>
+                                    上传时间: {{ group.patient.created_at|beijing_time('%m-%d %H:%M') }}
+                                </p>
+                                
+                                <!-- 面部图片 -->
+                                {% if group.has_facial %}
+                                <div class="mb-3 p-2 border rounded" style="background-color: #f8f9fa;">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <h6 class="mb-0">
+                                            <i class="bi bi-person-square text-primary"></i> 
+                                            <span class="badge bg-primary">面部图片</span>
+                                            <span class="badge bg-info">{{ group.facial_images|length }}张</span>
+                                        </h6>
+                                    </div>
+                                    <div class="d-flex flex-wrap gap-2 mb-2">
+                                        {% for img in group.facial_images %}
+                                        <div class="position-relative">
+                                            <img src="{{ url_for('static', filename=img.image_path) }}" 
+                                                 class="img-thumbnail" 
+                                                 style="width: 80px; height: 80px; object-fit: cover;"
+                                                 alt="面部图片">
+                                            <span class="badge bg-secondary" style="font-size: 10px; position: absolute; top: 2px; right: 2px;">
+                                                {% if img.photo_type == 'frontal' %}正面
+                                                {% elif img.photo_type == 'lateral' %}侧面
+                                                {% elif img.photo_type == 'smile' %}微笑
+                                                {% endif %}
+                                            </span>
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                    <a href="{{ url_for('main.annotate_facial_unified', patient_id=group.patient.id) }}" 
+                                       class="btn btn-sm btn-primary w-100">
+                                        <i class="bi bi-geo-alt"></i> 面部统一标注
+                                    </a>
+                                </div>
+                                {% endif %}
+                                
+                                <!-- 口腔内图片 -->
+                                {% if group.has_intraoral %}
+                                <div class="p-2 border rounded" style="background-color: #f8f9fa;">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <h6 class="mb-0">
+                                            <i class="bi bi-image text-success"></i> 
+                                            <span class="badge bg-success">口腔内图片</span>
+                                            <span class="badge bg-info">{{ group.intraoral_images|length }}张</span>
+                                        </h6>
+                                    </div>
+                                    <div class="d-flex flex-wrap gap-2 mb-2">
+                                        {% for img in group.intraoral_images %}
+                                        <div class="position-relative">
+                                            <img src="{{ url_for('static', filename=img.image_path) }}" 
+                                                 class="img-thumbnail" 
+                                                 style="width: 80px; height: 80px; object-fit: cover;"
+                                                 alt="口腔内图片">
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                    <div class="d-grid gap-1">
+                                        {% for img in group.intraoral_images %}
+                                        <a href="{{ url_for('main.annotate_oral_image', patient_id=group.patient.id, image_id=img.id) }}" 
+                                           class="btn btn-sm btn-success">
+                                            <i class="bi bi-pencil"></i> 标注口腔内图片 #{{ loop.index }}
+                                        </a>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                                {% endif %}
+                            </div>
                         </div>
                     </div>
-                </div>
+                    {% endfor %}
                 {% else %}
                 <div class="col-12">
                     <div class="alert alert-info">暂无待标注的口腔图片</div>
                 </div>
-                {% endfor %}
+                {% endif %}
             </div>
         </div>
         
@@ -159,7 +331,7 @@
                         <div class="card-body">
                             <h5 class="card-title">
                                 <span class="badge bg-primary">病历</span>
-                                病人 ID: {{ record.patient.patient_id }}
+                                病历号: {{ record.patient.internal_record_id or '未填写' }}
                             </h5>
                             <p class="card-text small">
                                 标注时间: {{ record.updated_at|beijing_time('%m-%d %H:%M') }}
@@ -185,7 +357,7 @@
                         <div class="card-body">
                             <h5 class="card-title">
                                 <span class="badge bg-success">口腔图片</span>
-                                病人 ID: {{ image.patient.patient_id }}
+                                病历号: {{ image.patient.internal_record_id or '未填写' }}
                             </h5>
                             <div class="mb-2">
                                 <img src="{{ url_for('static', filename=image.image_path) }}" class="img-fluid" style="max-height: 120px;">
@@ -223,7 +395,7 @@
                         <div class="card-body">
                             <h5 class="card-title">
                                 <span class="badge bg-danger">审核未通过</span>
-                                病人 ID: {{ record.patient.patient_id }}
+                                病历号: {{ record.patient.internal_record_id or '未填写' }}
                             </h5>
                             <div class="mb-2">
                                 <img src="{{ url_for('static', filename=record.image_path) }}" class="img-fluid" style="max-height: 120px;">
@@ -266,7 +438,7 @@
                         <div class="card-body">
                             <h5 class="card-title">
                                 <span class="badge bg-danger">审核未通过</span>
-                                病人 ID: {{ image.patient.patient_id }}
+                                病历号: {{ image.patient.internal_record_id or '未填写' }}
                             </h5>
                             <div class="mb-2">
                                 <img src="{{ url_for('static', filename=image.image_path) }}" class="img-fluid" style="max-height: 120px;">
@@ -319,7 +491,7 @@
                                 {% elif patient.status == 'completed' %}
                                 <span class="badge bg-success">已完成</span>
                                 {% endif %}
-                                病人 ID: {{ patient.patient_id }}
+                                病历号: {{ patient.internal_record_id or '未填写' }}
                             </h5>
                             <p class="card-text small">
                                 口腔图片: {{ patient.oral_images|length }} 张<br>
@@ -453,6 +625,629 @@
 </div>
 
 <script>
+// 图片裁剪相关变量
+let currentCropImage = null;
+let currentCropFile = null;
+let currentCropType = null; // 'medical' or 'oral'
+let currentCropIndex = -1; // 当前裁剪的图片索引
+let cropX = 0, cropY = 0, cropW = 0, cropH = 0; // 裁剪区域
+let isDragging = false; // 是否正在拖动
+let dragType = null; // 拖动类型：'move', 'resize-nw', 'resize-ne', 'resize-sw', 'resize-se', 'resize-n', 'resize-s', 'resize-w', 'resize-e'
+let dragStartX = 0, dragStartY = 0; // 拖动开始位置
+let dragStartCropX = 0, dragStartCropY = 0, dragStartCropW = 0, dragStartCropH = 0; // 拖动开始时的裁剪区域
+
+// 初始化图片预览和裁剪功能
+document.addEventListener('DOMContentLoaded', function() {
+    console.log('[初始化] DOMContentLoaded 触发');
+    const medicalInput = document.getElementById('medical_images_input');
+    const oralInput = document.getElementById('oral_images_input');
+    const facialFrontalInput = document.getElementById('facial_frontal_input');
+    const facialLateralInput = document.getElementById('facial_lateral_input');
+    const facialSmileInput = document.getElementById('facial_smile_input');
+    
+    console.log('[初始化] medicalInput:', medicalInput ? '找到' : '未找到');
+    console.log('[初始化] oralInput:', oralInput ? '找到' : '未找到');
+    
+    if (medicalInput) {
+        medicalInput.addEventListener('change', function(e) {
+            console.log('[初始化] medicalInput change 事件触发');
+            handleImagePreview(e, 'medical');
+        });
+    } else {
+        console.error('[初始化] 未找到 medical_images_input');
+    }
+    
+    if (oralInput) {
+        oralInput.addEventListener('change', function(e) {
+            console.log('[初始化] oralInput change 事件触发');
+            handleImagePreview(e, 'oral');
+        });
+    } else {
+        console.error('[初始化] 未找到 oral_images_input');
+    }
+    
+    // 面部图片预览
+    if (facialFrontalInput) {
+        facialFrontalInput.addEventListener('change', function(e) {
+            handleFacialImagePreview(e, 'frontal', '正面照');
+        });
+    }
+    if (facialLateralInput) {
+        facialLateralInput.addEventListener('change', function(e) {
+            handleFacialImagePreview(e, 'lateral', '侧面照');
+        });
+    }
+    if (facialSmileInput) {
+        facialSmileInput.addEventListener('change', function(e) {
+            handleFacialImagePreview(e, 'smile', '微笑照');
+        });
+    }
+    
+    // 裁剪画布事件（延迟绑定，因为模态框可能还未创建）
+    // 这些事件将在模态框显示时绑定
+    
+    // 确认裁剪按钮
+    const confirmCropBtn = document.getElementById('confirmCropBtn');
+    if (confirmCropBtn) {
+        confirmCropBtn.addEventListener('click', confirmCrop);
+    }
+    
+    // 重置裁剪按钮
+    const resetCropBtn = document.getElementById('resetCropBtn');
+    if (resetCropBtn) {
+        resetCropBtn.addEventListener('click', resetCrop);
+    }
+});
+
+// 存储文件列表（用于替换裁剪后的文件）
+let fileLists = {
+    medical: [],
+    oral: []
+};
+
+// 处理面部图片预览（支持多张）
+function handleFacialImagePreview(event, photoType, label) {
+    console.log('[面部图片预览] 类型:', photoType, label);
+    const files = event.target.files;
+    const previewDiv = document.getElementById('facial_images_preview');
+    
+    if (!previewDiv) {
+        console.error('[面部图片预览] 预览div不存在');
+        return;
+    }
+    
+    // 移除该类型的所有旧预览
+    const oldPreviews = previewDiv.querySelectorAll('[data-photo-type="' + photoType + '"]');
+    oldPreviews.forEach(function(preview) {
+        preview.remove();
+    });
+    
+    if (!files || files.length === 0) {
+        return;
+    }
+    
+    // 处理所有选中的文件
+    for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        
+        if (!file.type.startsWith('image/')) {
+            console.warn('[面部图片预览] 跳过非图片文件:', file.name);
+            continue;
+        }
+        
+        const reader = new FileReader();
+        reader.onload = (function(fileIndex) {
+            return function(e) {
+                const img = document.createElement('img');
+                img.src = e.target.result;
+                img.style.maxWidth = '100px';
+                img.style.maxHeight = '100px';
+                img.style.margin = '5px';
+                img.style.border = '2px solid #ddd';
+                img.style.borderRadius = '4px';
+                img.style.objectFit = 'cover';
+                
+                const container = document.createElement('div');
+                container.setAttribute('data-photo-type', photoType);
+                container.setAttribute('data-file-index', fileIndex);
+                container.style.display = 'inline-block';
+                container.style.position = 'relative';
+                container.style.marginRight = '10px';
+                container.style.marginBottom = '10px';
+                
+                const labelDiv = document.createElement('div');
+                labelDiv.textContent = label + (files.length > 1 ? ' #' + (fileIndex + 1) : '');
+                labelDiv.style.textAlign = 'center';
+                labelDiv.style.fontSize = '11px';
+                labelDiv.style.color = '#666';
+                labelDiv.style.marginTop = '3px';
+                
+                container.appendChild(img);
+                container.appendChild(labelDiv);
+                previewDiv.appendChild(container);
+                
+                console.log('[面部图片预览] 预览已添加:', photoType, '#' + (fileIndex + 1));
+            };
+        })(i);
+        
+        reader.readAsDataURL(file);
+    }
+}
+
+// 处理图片预览
+function handleImagePreview(event, type) {
+    console.log('[图片预览] 开始处理，类型:', type);
+    const files = event.target.files;
+    console.log('[图片预览] 文件数量:', files ? files.length : 0);
+    
+    const previewDiv = document.getElementById(type + '_images_preview');
+    
+    if (!previewDiv) {
+        console.error('[图片预览] 预览div不存在:', type + '_images_preview');
+        return;
+    }
+    
+    console.log('[图片预览] 找到预览div');
+    previewDiv.innerHTML = '';
+    
+    if (!files || files.length === 0) {
+        console.log('[图片预览] 没有文件');
+        fileLists[type] = [];
+        return;
+    }
+    
+    // 更新文件列表
+    fileLists[type] = Array.from(files);
+    console.log('[图片预览] 文件列表已更新，数量:', fileLists[type].length);
+    
+    for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        if (!file || !file.type.startsWith('image/')) {
+            console.log('[图片预览] 跳过非图片文件:', file ? file.name : 'null');
+            continue;
+        }
+        
+        console.log('[图片预览] 处理文件:', file.name, '类型:', file.type);
+        const reader = new FileReader();
+        
+        reader.onload = function(e) {
+            console.log('[图片预览] 文件读取成功:', file.name);
+            const img = document.createElement('img');
+            img.src = e.target.result;
+            img.style.maxWidth = '150px';
+            img.style.maxHeight = '150px';
+            img.style.margin = '5px';
+            img.style.cursor = 'pointer';
+            img.style.border = '2px solid #ddd';
+            img.style.borderRadius = '4px';
+            img.style.display = 'block';
+            img.style.objectFit = 'contain';
+            
+            const container = document.createElement('div');
+            container.style.display = 'inline-block';
+            container.style.position = 'relative';
+            container.style.margin = '5px';
+            container.style.verticalAlign = 'top';
+            container.id = `${type}_preview_${i}`;
+            
+            const cropBtn = document.createElement('button');
+            cropBtn.type = 'button';
+            cropBtn.className = 'btn btn-sm btn-warning';
+            cropBtn.style.position = 'absolute';
+            cropBtn.style.top = '5px';
+            cropBtn.style.right = '5px';
+            cropBtn.style.zIndex = '10';
+            cropBtn.innerHTML = '<i class="bi bi-scissors"></i> 裁剪';
+            cropBtn.onclick = function() {
+                console.log('[图片预览] 点击裁剪按钮，文件:', file.name, '索引:', i);
+                openCropModal(file, type, i);
+            };
+            
+            container.appendChild(img);
+            container.appendChild(cropBtn);
+            previewDiv.appendChild(container);
+            console.log('[图片预览] 预览已添加到DOM');
+        };
+        
+        reader.onerror = function(e) {
+            console.error('[图片预览] 读取文件失败:', file.name, e);
+        };
+        
+        reader.readAsDataURL(file);
+    }
+}
+
+// 打开裁剪模态框
+function openCropModal(file, type, index) {
+    currentCropFile = file;
+    currentCropType = type;
+    currentCropIndex = index;
+    currentCropImage = new Image();
+    
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        currentCropImage.onload = function() {
+            const canvas = document.getElementById('cropCanvas');
+            if (!canvas) {
+                console.error('[裁剪] 未找到裁剪画布');
+                return;
+            }
+            const ctx = canvas.getContext('2d');
+            
+            // 设置画布大小
+            const maxWidth = 800;
+            const maxHeight = 600;
+            let width = currentCropImage.width;
+            let height = currentCropImage.height;
+            
+            if (width > maxWidth || height > maxHeight) {
+                const ratio = Math.min(maxWidth / width, maxHeight / height);
+                width = width * ratio;
+                height = height * ratio;
+            }
+            
+            canvas.width = width;
+            canvas.height = height;
+            
+            // 绘制图片
+            ctx.drawImage(currentCropImage, 0, 0, width, height);
+            
+            // 初始化裁剪区域（全图）
+            cropX = 0;
+            cropY = 0;
+            cropW = width;
+            cropH = height;
+            drawCropRect();
+            
+            // 绑定裁剪画布事件
+            canvas.removeEventListener('mousedown', handleCropMouseDown);
+            canvas.removeEventListener('mousemove', handleCropMouseMove);
+            canvas.removeEventListener('mouseup', handleCropMouseUp);
+            canvas.removeEventListener('mouseleave', handleCropMouseUp);
+            
+            canvas.addEventListener('mousedown', handleCropMouseDown);
+            canvas.addEventListener('mousemove', handleCropMouseMove);
+            canvas.addEventListener('mouseup', handleCropMouseUp);
+            canvas.addEventListener('mouseleave', handleCropMouseUp);
+            
+            // 显示模态框
+            const modal = new bootstrap.Modal(document.getElementById('cropImageModal'));
+            modal.show();
+        };
+        currentCropImage.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+// 获取鼠标在画布上的坐标
+function getCanvasCoords(e) {
+    const canvas = document.getElementById('cropCanvas');
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
+    };
+}
+
+// 检测鼠标位置类型
+function getDragType(x, y) {
+    const handleSize = 10;
+    const x1 = cropX;
+    const y1 = cropY;
+    const x2 = cropX + cropW;
+    const y2 = cropY + cropH;
+    
+    // 检测角落
+    if (Math.abs(x - x1) < handleSize && Math.abs(y - y1) < handleSize) return 'resize-nw';
+    if (Math.abs(x - x2) < handleSize && Math.abs(y - y1) < handleSize) return 'resize-ne';
+    if (Math.abs(x - x1) < handleSize && Math.abs(y - y2) < handleSize) return 'resize-sw';
+    if (Math.abs(x - x2) < handleSize && Math.abs(y - y2) < handleSize) return 'resize-se';
+    
+    // 检测边缘
+    if (Math.abs(x - (x1 + x2) / 2) < cropW / 2 && Math.abs(y - y1) < handleSize) return 'resize-n';
+    if (Math.abs(x - (x1 + x2) / 2) < cropW / 2 && Math.abs(y - y2) < handleSize) return 'resize-s';
+    if (Math.abs(y - (y1 + y2) / 2) < cropH / 2 && Math.abs(x - x1) < handleSize) return 'resize-w';
+    if (Math.abs(y - (y1 + y2) / 2) < cropH / 2 && Math.abs(x - x2) < handleSize) return 'resize-e';
+    
+    // 检测是否在裁剪区域内
+    if (x >= x1 && x <= x2 && y >= y1 && y <= y2) return 'move';
+    
+    return null;
+}
+
+// 鼠标按下
+function handleCropMouseDown(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const coords = getCanvasCoords(e);
+    dragType = getDragType(coords.x, coords.y);
+    
+    if (dragType) {
+        isDragging = true;
+        dragStartX = coords.x;
+        dragStartY = coords.y;
+        dragStartCropX = cropX;
+        dragStartCropY = cropY;
+        dragStartCropW = cropW;
+        dragStartCropH = cropH;
+        
+        const canvas = document.getElementById('cropCanvas');
+        if (canvas) {
+            canvas.style.cursor = dragType === 'move' ? 'move' : 'nwse-resize';
+        }
+    } else {
+        // 点击空白区域，创建新的裁剪区域
+        cropX = coords.x;
+        cropY = coords.y;
+        cropW = 0;
+        cropH = 0;
+        isDragging = true;
+        dragType = 'new';
+        dragStartX = coords.x;
+        dragStartY = coords.y;
+    }
+}
+
+// 鼠标移动
+function handleCropMouseMove(e) {
+    const canvas = document.getElementById('cropCanvas');
+    if (!canvas) return;
+    
+    const coords = getCanvasCoords(e);
+    
+    if (isDragging) {
+        e.preventDefault();
+        e.stopPropagation();
+        
+        const dx = coords.x - dragStartX;
+        const dy = coords.y - dragStartY;
+        
+        if (dragType === 'move') {
+            // 移动整个裁剪区域
+            cropX = Math.max(0, Math.min(canvas.width - cropW, dragStartCropX + dx));
+            cropY = Math.max(0, Math.min(canvas.height - cropH, dragStartCropY + dy));
+        } else if (dragType === 'new') {
+            // 创建新的裁剪区域
+            cropX = Math.min(dragStartX, coords.x);
+            cropY = Math.min(dragStartY, coords.y);
+            cropW = Math.abs(coords.x - dragStartX);
+            cropH = Math.abs(coords.y - dragStartY);
+        } else {
+            // 调整大小
+            let newX = dragStartCropX;
+            let newY = dragStartCropY;
+            let newW = dragStartCropW;
+            let newH = dragStartCropH;
+            
+            if (dragType.includes('n')) {
+                newY = Math.max(0, Math.min(dragStartCropY + dragStartCropH - 20, dragStartCropY + dy));
+                newH = dragStartCropY + dragStartCropH - newY;
+            }
+            if (dragType.includes('s')) {
+                newH = Math.max(20, Math.min(canvas.height - dragStartCropY, dragStartCropH + dy));
+            }
+            if (dragType.includes('w')) {
+                newX = Math.max(0, Math.min(dragStartCropX + dragStartCropW - 20, dragStartCropX + dx));
+                newW = dragStartCropX + dragStartCropW - newX;
+            }
+            if (dragType.includes('e')) {
+                newW = Math.max(20, Math.min(canvas.width - dragStartCropX, dragStartCropW + dx));
+            }
+            
+            cropX = newX;
+            cropY = newY;
+            cropW = newW;
+            cropH = newH;
+        }
+        
+        drawCropRect();
+    } else {
+        // 更新鼠标样式
+        const type = getDragType(coords.x, coords.y);
+        if (type === 'move') {
+            canvas.style.cursor = 'move';
+        } else if (type && type.startsWith('resize-')) {
+            if (type.includes('nw') || type.includes('se')) {
+                canvas.style.cursor = 'nwse-resize';
+            } else if (type.includes('ne') || type.includes('sw')) {
+                canvas.style.cursor = 'nesw-resize';
+            } else if (type.includes('n') || type.includes('s')) {
+                canvas.style.cursor = 'ns-resize';
+            } else {
+                canvas.style.cursor = 'ew-resize';
+            }
+        } else {
+            canvas.style.cursor = 'crosshair';
+        }
+    }
+}
+
+// 鼠标释放
+function handleCropMouseUp(e) {
+    if (isDragging) {
+        isDragging = false;
+        dragType = null;
+        const canvas = document.getElementById('cropCanvas');
+        if (canvas) {
+            canvas.style.cursor = 'default';
+        }
+    }
+}
+
+// 绘制裁剪矩形
+function drawCropRect() {
+    if (!currentCropImage) return;
+    
+    const canvas = document.getElementById('cropCanvas');
+    if (!canvas) return;
+    
+    const ctx = canvas.getContext('2d');
+    
+    // 重新绘制图片
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(currentCropImage, 0, 0, canvas.width, canvas.height);
+    
+    // 确保裁剪区域有效
+    if (cropW <= 0 || cropH <= 0) return;
+    
+    const x = cropX;
+    const y = cropY;
+    const w = cropW;
+    const h = cropH;
+    
+    // 创建临时画布用于遮罩效果
+    const tempCanvas = document.createElement('canvas');
+    tempCanvas.width = canvas.width;
+    tempCanvas.height = canvas.height;
+    const tempCtx = tempCanvas.getContext('2d');
+    
+    // 绘制半透明遮罩
+    tempCtx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+    tempCtx.fillRect(0, 0, canvas.width, canvas.height);
+    
+    // 清除裁剪区域
+    tempCtx.clearRect(x, y, w, h);
+    
+    // 将遮罩绘制到主画布
+    ctx.drawImage(tempCanvas, 0, 0);
+    
+    // 绘制裁剪区域的图片
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.drawImage(currentCropImage, 0, 0, canvas.width, canvas.height);
+    ctx.restore();
+    
+    // 绘制边框
+    ctx.strokeStyle = '#0d6efd';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, w, h);
+    
+    // 绘制角落和边缘控制点
+    const handleSize = 10;
+    ctx.fillStyle = '#0d6efd';
+    
+    // 四个角落
+    ctx.fillRect(x - handleSize/2, y - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(x + w - handleSize/2, y - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(x - handleSize/2, y + h - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(x + w - handleSize/2, y + h - handleSize/2, handleSize, handleSize);
+    
+    // 四个边缘中点
+    ctx.fillRect(x + w/2 - handleSize/2, y - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(x + w/2 - handleSize/2, y + h - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(x - handleSize/2, y + h/2 - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(x + w - handleSize/2, y + h/2 - handleSize/2, handleSize, handleSize);
+}
+
+// 确认裁剪
+function confirmCrop() {
+    const cropCanvas = document.getElementById('cropCanvas');
+    if (!cropCanvas) return;
+    
+    const x = cropX;
+    const y = cropY;
+    const w = cropW;
+    const h = cropH;
+    
+    if (w < 10 || h < 10) {
+        alert('裁剪区域太小，请重新选择');
+        return;
+    }
+    
+    // 创建临时画布进行裁剪
+    const tempCanvas = document.createElement('canvas');
+    tempCanvas.width = w;
+    tempCanvas.height = h;
+    const tempCtx = tempCanvas.getContext('2d');
+    
+    // 计算原始图片的裁剪区域
+    const scaleX = currentCropImage.width / cropCanvas.width;
+    const scaleY = currentCropImage.height / cropCanvas.height;
+    const srcX = x * scaleX;
+    const srcY = y * scaleY;
+    const srcW = w * scaleX;
+    const srcH = h * scaleY;
+    
+    tempCtx.drawImage(currentCropImage, srcX, srcY, srcW, srcH, 0, 0, w, h);
+    
+    // 转换为Blob
+    tempCanvas.toBlob(function(blob) {
+        if (!blob) {
+            console.error('[裁剪] 创建Blob失败');
+            return;
+        }
+        
+        console.log('[裁剪] 裁剪完成，更新文件列表，索引:', currentCropIndex);
+        
+        // 创建裁剪后的文件对象
+        const croppedFile = new File([blob], currentCropFile.name, { type: 'image/jpeg' });
+        
+        // 替换文件列表中的文件
+        if (fileLists[currentCropType] && fileLists[currentCropType][currentCropIndex] !== undefined) {
+            fileLists[currentCropType][currentCropIndex] = croppedFile;
+            console.log('[裁剪] 文件列表已更新');
+        } else {
+            console.error('[裁剪] 文件列表索引无效:', currentCropType, currentCropIndex);
+        }
+        
+        // 更新input.files
+        const input = document.getElementById(currentCropType + '_images_input');
+        if (input && fileLists[currentCropType]) {
+            const dataTransfer = new DataTransfer();
+            for (let i = 0; i < fileLists[currentCropType].length; i++) {
+                dataTransfer.items.add(fileLists[currentCropType][i]);
+            }
+            input.files = dataTransfer.files;
+            console.log('[裁剪] input.files已更新，文件数量:', input.files.length);
+        }
+        
+        // 更新预览
+        const img = new Image();
+        img.onload = function() {
+            console.log('[裁剪] 预览图片加载完成');
+            const container = document.getElementById(`${currentCropType}_preview_${currentCropIndex}`);
+            if (container) {
+                const oldImg = container.querySelector('img');
+                if (oldImg) {
+                    oldImg.src = img.src;
+                    console.log('[裁剪] 预览图片已更新');
+                } else {
+                    console.error('[裁剪] 未找到预览图片元素');
+                }
+            } else {
+                console.error('[裁剪] 未找到预览容器:', `${currentCropType}_preview_${currentCropIndex}`);
+            }
+        };
+        img.onerror = function() {
+            console.error('[裁剪] 预览图片加载失败');
+        };
+        img.src = tempCanvas.toDataURL();
+        
+        // 关闭模态框
+        const modal = bootstrap.Modal.getInstance(document.getElementById('cropImageModal'));
+        if (modal) {
+            modal.hide();
+        }
+    }, 'image/jpeg', 0.9);
+}
+
+// 重置裁剪
+function resetCrop() {
+    if (currentCropImage) {
+        const canvas = document.getElementById('cropCanvas');
+        if (!canvas) return;
+        cropX = 0;
+        cropY = 0;
+        cropW = canvas.width;
+        cropH = canvas.height;
+        drawCropRect();
+    }
+}
+
+
 function submitPatientForm(event) {
     event.preventDefault();
     console.log('表单提交开始 - 内联函数');
@@ -461,6 +1256,8 @@ function submitPatientForm(event) {
     var formData = new FormData(form);
     var submitBtn = document.getElementById('submitBtn');
     var statusText = document.getElementById('uploadStatus');
+    
+    // 裁剪后的图片已经替换到input.files中，直接使用即可
     
     // 禁用按钮并显示状态
     submitBtn.disabled = true;

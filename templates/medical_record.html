@@ -139,7 +139,7 @@
             <!-- 标注表单 -->
             <div class="card">
                 <div class="card-header bg-success text-white">
-                    <h5 class="mb-0"><i class="bi bi-clipboard-data"></i> 病历信息 - 病人 ID: {{ patient.patient_id }}</h5>
+                    <h5 class="mb-0"><i class="bi bi-clipboard-data"></i> 病历信息 - 病历号: {{ patient.internal_record_id or '未填写' }}</h5>
                 </div>
                 <div class="card-body" style="max-height: 70vh; overflow-y: auto;">
                     <!-- 显示多张病历图片 -->
@@ -166,77 +166,82 @@
                         <!-- 使用Accordion组织各个部分 -->
                         <div class="accordion" id="recordAccordion">
                             
-                            <!-- 一、基本信息 -->
+                            <!-- 一、基本信息（仅上传者可见） -->
+                            {% if patient.uploader_id == current_user.id or current_user.is_admin() %}
                             <div class="accordion-item">
                                 <h2 class="accordion-header">
                                     <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#collapseBasicInfo">
-                                        <strong><i class="bi bi-person"></i> 一、基本信息</strong>
+                                        <strong><i class="bi bi-person"></i> 一、基本信息 <span class="badge bg-warning ms-2">仅上传者可见</span></strong>
                                     </button>
                                 </h2>
                                 <div id="collapseBasicInfo" class="accordion-collapse collapse show" data-bs-parent="#recordAccordion">
                                     <div class="accordion-body">
+                                        <div class="alert alert-info">
+                                            <i class="bi bi-shield-lock"></i> 此部分信息仅上传者可见，标注者无法查看。
+                                        </div>
                                         <div class="row">
                                             <div class="col-md-6 mb-3">
                                                 <label class="form-label">医院名称</label>
-                                                <input type="text" class="form-control" name="hospital_name" value="{{ record.hospital_name or '' }}">
+                                                <input type="text" class="form-control" name="hospital_name" value="{{ patient.hospital_name or '' }}" readonly>
                                             </div>
                                             <div class="col-md-6 mb-3">
                                                 <label class="form-label">院内病历号</label>
-                                                <input type="text" class="form-control" name="internal_record_id" value="{{ record.internal_record_id or '' }}">
+                                                <input type="text" class="form-control" name="internal_record_id" value="{{ patient.internal_record_id or '' }}" readonly>
                                             </div>
                                             <div class="col-md-6 mb-3">
                                                 <label class="form-label">医生姓名</label>
-                                                <input type="text" class="form-control" name="doctor_name" value="{{ record.doctor_name or '' }}">
+                                                <input type="text" class="form-control" name="doctor_name" value="{{ patient.doctor_name or '' }}" readonly>
                                             </div>
                                             <div class="col-md-6 mb-3">
-                                                <label class="form-label">姓名</label>
-                                                <input type="text" class="form-control" name="patient_name" value="{{ record.patient_name or '' }}">
+                                                <label class="form-label">患者姓名</label>
+                                                <input type="text" class="form-control" name="patient_name" value="{{ patient.patient_name or '' }}" readonly>
                                             </div>
                                             <div class="col-md-6 mb-3">
                                                 <label class="form-label">性别</label>
                                                 <div>
                                                     <div class="form-check form-check-inline">
-                                                        <input class="form-check-input" type="radio" name="gender" value="男" {% if record.gender == '男' %}checked{% endif %}>
+                                                        <input class="form-check-input" type="radio" name="gender" value="男" {% if patient.gender == '男' %}checked{% endif %} disabled>
                                                         <label class="form-check-label">男</label>
                                                     </div>
                                                     <div class="form-check form-check-inline">
-                                                        <input class="form-check-input" type="radio" name="gender" value="女" {% if record.gender == '女' %}checked{% endif %}>
+                                                        <input class="form-check-input" type="radio" name="gender" value="女" {% if patient.gender == '女' %}checked{% endif %} disabled>
                                                         <label class="form-check-label">女</label>
                                                     </div>
                                                 </div>
                                             </div>
                                             <div class="col-md-6 mb-3">
                                                 <label class="form-label">年龄</label>
-                                                <input type="text" class="form-control" name="age" value="{{ record.age or '' }}" placeholder="岁">
+                                                <input type="text" class="form-control" name="age" value="{{ patient.age or '' }}" placeholder="岁" readonly>
                                             </div>
                                             <div class="col-md-6 mb-3">
                                                 <label class="form-label">出生日期</label>
-                                                <input type="text" class="form-control" name="birth_date" value="{{ record.birth_date or '' }}" placeholder="年 月 日">
+                                                <input type="text" class="form-control" name="birth_date" value="{{ patient.birth_date or '' }}" placeholder="年 月 日" readonly>
                                             </div>
                                             <div class="col-md-6 mb-3">
                                                 <label class="form-label">民族</label>
-                                                <input type="text" class="form-control" name="ethnicity" value="{{ record.ethnicity or '' }}">
+                                                <input type="text" class="form-control" name="ethnicity" value="{{ patient.ethnicity or '' }}" readonly>
                                             </div>
                                             <div class="col-md-6 mb-3">
                                                 <label class="form-label">职业</label>
-                                                <input type="text" class="form-control" name="occupation" value="{{ record.occupation or '' }}">
+                                                <input type="text" class="form-control" name="occupation" value="{{ patient.occupation or '' }}" readonly>
                                             </div>
                                             <div class="col-md-6 mb-3">
                                                 <label class="form-label">联系电话</label>
-                                                <input type="text" class="form-control" name="phone" value="{{ record.phone or '' }}">
+                                                <input type="text" class="form-control" name="phone" value="{{ patient.phone or '' }}" readonly>
                                             </div>
                                             <div class="col-md-6 mb-3">
                                                 <label class="form-label">就诊日期</label>
-                                                <input type="text" class="form-control" name="visit_date" value="{{ record.visit_date or '' }}" placeholder="年 月 日">
+                                                <input type="text" class="form-control" name="visit_date" value="{{ patient.visit_date or '' }}" placeholder="年 月 日" readonly>
                                             </div>
                                             <div class="col-12 mb-3">
                                                 <label class="form-label">家庭住址</label>
-                                                <textarea class="form-control" name="address" rows="2">{{ record.address or '' }}</textarea>
+                                                <textarea class="form-control" name="address" rows="2" readonly>{{ patient.address or '' }}</textarea>
                                             </div>
                                         </div>
                                     </div>
                                 </div>
-                        </div>
+                            </div>
+                            {% endif %}
                         
                             <!-- 二、主诉 -->
                             <div class="accordion-item">

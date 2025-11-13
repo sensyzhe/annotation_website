@@ -189,29 +189,85 @@
                     <strong>待审核 - 口腔图片</strong>
                 </div>
                 <div class="card-body">
-                    {% if pending_images %}
-                    <div class="row">
-                        {% for img in pending_images %}
-                        <div class="col-md-6 mb-3">
-                            <div class="border rounded p-2 d-flex gap-2 align-items-center">
-                                <div class="thumbnail-container" style="cursor: pointer;" onclick="showAnnotationPreview('{{ url_for('static', filename=img.image_path) }}', {{ img.id }}, {{ img.patient_id }})">
-                                    <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid rounded border thumbnail-image" alt="口腔图片" data-image-id="{{ img.id }}" data-patient-id="{{ img.patient_id }}" id="thumb-img-{{ img.id }}">
-                                    <canvas class="thumbnail-canvas rounded border" id="thumb-canvas-{{ img.id }}"></canvas>
+                    {% if pending_intraoral_by_patient or pending_facial_by_patient %}
+                    <div style="max-height: 500px; overflow-y: auto;">
+                    <!-- 口腔内图片（按患者分组） -->
+                    {% if pending_intraoral_by_patient %}
+                    <div class="mb-3">
+                        <h6 class="text-success"><i class="bi bi-image"></i> 口腔内图片</h6>
+                        {% for patient_id, images in pending_intraoral_by_patient.items() %}
+                        {% set patient = images[0].patient %}
+                        <div class="mb-3 p-3 border border-success rounded">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div>
+                                    <strong>病人 #{{ patient_id }}</strong>
+                                    <span class="badge bg-info ms-2">{{ patient.internal_record_id or '未填写' }}</span>
+                                    <small class="text-muted ms-2">{{ images|length }} 张图片待审核</small>
                                 </div>
-                                <div class="flex-grow-1">
-                                    <div class="mb-1">
-                                        病人 #{{ img.patient_id }} 图片 #{{ img.id }}
-                                        <small class="text-muted ms-2">标注: {{ img.annotations|length }} 个</small>
-                                    </div>
-                                    <div class="btn-group btn-group-sm">
-                                        <a class="btn btn-outline-secondary" href="{{ url_for('main.view_patient', patient_id=img.patient_id) }}" target="_blank">查看病人</a>
-                                        <button class="btn btn-success" onclick="reviewImage({{ img.id }}, 'approve')">通过</button>
-                                        <button class="btn btn-danger" onclick="reviewImage({{ img.id }}, 'reject')">驳回</button>
+                                <div class="btn-group btn-group-sm">
+                                    <a class="btn btn-outline-secondary" href="{{ url_for('main.view_patient', patient_id=patient_id) }}" target="_blank">查看病人</a>
+                                    <button class="btn btn-success" onclick="reviewOralAnnotationsUnified({{ patient_id }}, 'approve')">统一通过</button>
+                                    <button class="btn btn-danger" onclick="reviewOralAnnotationsUnified({{ patient_id }}, 'reject')">统一驳回</button>
+                                </div>
+                            </div>
+                            <div class="row g-2">
+                                {% for img in images %}
+                                <div class="col-6">
+                                    <div class="d-flex align-items-start p-2 bg-light rounded">
+                                        <div class="thumbnail-container me-2" style="width: 60px; height: 60px; overflow: hidden; border: 1px solid #ddd; border-radius: 4px; cursor: pointer;" onclick="showAnnotationPreview('{{ url_for('static', filename=img.image_path) }}', {{ img.id }}, {{ img.patient_id }})">
+                                            <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid" style="width: 100%; height: 100%; object-fit: cover;" alt="图片">
+                                        </div>
+                                        <div class="flex-grow-1">
+                                            <small class="d-block">图片 #{{ img.id }}</small>
+                                            <small class="text-muted">标注: {{ img.annotations|length }} 个</small>
+                                        </div>
                                     </div>
                                 </div>
+                                {% endfor %}
                             </div>
                         </div>
                         {% endfor %}
+                    </div>
+                    {% endif %}
+                    
+                    <!-- 面部图片（按患者分组） -->
+                    {% if pending_facial_by_patient %}
+                    <div class="mb-3">
+                        <h6 class="text-primary"><i class="bi bi-person-square"></i> 面部图片</h6>
+                        {% for patient_id, images in pending_facial_by_patient.items() %}
+                        {% set patient = images[0].patient %}
+                        <div class="mb-3 p-3 border border-primary rounded">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div>
+                                    <strong>病人 #{{ patient_id }}</strong>
+                                    <span class="badge bg-info ms-2">{{ patient.internal_record_id or '未填写' }}</span>
+                                    <small class="text-muted ms-2">{{ images|length }} 张图片待审核</small>
+                                </div>
+                                <div class="btn-group btn-group-sm">
+                                    <a class="btn btn-outline-secondary" href="{{ url_for('main.view_patient', patient_id=patient_id) }}" target="_blank">查看病人</a>
+                                    <button class="btn btn-success" onclick="reviewFacialAnnotationsUnified({{ patient_id }}, 'approve')">统一通过</button>
+                                    <button class="btn btn-danger" onclick="reviewFacialAnnotationsUnified({{ patient_id }}, 'reject')">统一驳回</button>
+                                </div>
+                            </div>
+                            <div class="row g-2">
+                                {% for img in images %}
+                                <div class="col-6">
+                                    <div class="d-flex align-items-start p-2 bg-light rounded">
+                                        <div class="thumbnail-container me-2" style="width: 60px; height: 60px; overflow: hidden; border: 1px solid #ddd; border-radius: 4px; cursor: pointer;" onclick="showAnnotationPreview('{{ url_for('static', filename=img.image_path) }}', {{ img.id }}, {{ img.patient_id }})">
+                                            <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid" style="width: 100%; height: 100%; object-fit: cover;" alt="图片">
+                                        </div>
+                                        <div class="flex-grow-1">
+                                            <small class="d-block">图片 #{{ img.id }}</small>
+                                            <small class="text-muted">{{ img.photo_type or '面部' }}</small>
+                                        </div>
+                                    </div>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
                     </div>
                     {% else %}
                     <p class="text-muted">暂无待审核图片</p>
@@ -342,6 +398,32 @@ function reviewImage(imageId, action) {
         location.reload();
     }).catch(()=>alert('请求失败'));
 }
+
+// 统一审核口腔内图片
+function reviewOralAnnotationsUnified(patientId, action) {
+    if (!confirm('确认要' + (action === 'approve' ? '通过' : '驳回') + '该患者的所有口腔内图片标注吗？')) {
+        return;
+    }
+    const url = '{{ url_for("main.review_oral_annotations_unified", patient_id=0) }}'.replace('0', patientId);
+    const notes = prompt('请输入审核备注（可选）：') || '';
+    postJSON(url, { action, notes }).then(data => {
+        alert(data.message || (action==='approve'?'已通过':'已驳回'));
+        location.reload();
+    }).catch(()=>alert('请求失败'));
+}
+
+// 统一审核面部图片
+function reviewFacialAnnotationsUnified(patientId, action) {
+    if (!confirm('确认要' + (action === 'approve' ? '通过' : '驳回') + '该患者的所有面部图片标注吗？')) {
+        return;
+    }
+    const url = '{{ url_for("main.review_facial_annotations_unified", patient_id=0) }}'.replace('0', patientId);
+    const notes = prompt('请输入审核备注（可选）：') || '';
+    postJSON(url, { action, notes }).then(data => {
+        alert(data.message || (action==='approve'?'已通过':'已驳回'));
+        location.reload();
+    }).catch(()=>alert('请求失败'));
+}
 // 页面加载时绘制所有缩略图标注
 document.addEventListener('DOMContentLoaded', function() {
   // 为所有缩略图加载标注
@@ -373,8 +455,8 @@ function initThumbnailCanvas(img, canvas, imageId, patientId) {
   canvas.width = img.width;
   canvas.height = img.height;
   
-  // 构建正确的URL
-  var url = '/annotation/patient/' + patientId + '/oral_image/' + imageId + '/annotations';
+  // 构建正确的URL（使用新的路由格式）
+  var url = '/patient/' + patientId + '/oral_image/' + imageId + '/annotations';
   
   console.log('加载标注URL:', url, 'imageId:', imageId, 'patientId:', patientId);
   
@@ -444,8 +526,8 @@ function showAnnotationPreview(imageSrc, imageId, patientId) {
         
         console.log('设置Canvas - 显示尺寸:', canvas.width, 'x', canvas.height, '自然尺寸:', img.naturalWidth, 'x', img.naturalHeight);
         
-        // 构建正确的URL
-        var url = '/annotation/patient/' + patientId + '/oral_image/' + imageId + '/annotations';
+        // 构建正确的URL（使用新的路由格式）
+        var url = '/patient/' + patientId + '/oral_image/' + imageId + '/annotations';
         
         fetch(url)
           .then(r => r.json())
@@ -491,7 +573,28 @@ function drawAnnotationsPreview(canvas, img, annotations) {
       };
     });
     
-    console.log('标注', index, ':', ann.lesion_type, '点数:', points.length);
+    // 获取标注标签（支持新格式和旧格式）
+    var label = '未知';
+    if (ann.annotation_type) {
+      // 新版格式：使用annotation_type
+      var typeNames = {
+        'tooth_position': '牙位',
+        'tooth_disease': '牙体疾病',
+        'periodontal': '牙周疾病',
+        'restoration': '修复体',
+        'developmental': '发育异常',
+        'dentition': '牙列异常'
+      };
+      label = typeNames[ann.annotation_type] || ann.annotation_type;
+      if (ann.tooth_position) {
+        label += ': ' + ann.tooth_position;
+      }
+    } else if (ann.lesion_type) {
+      // 旧版格式：使用lesion_type
+      label = ann.lesion_type;
+    }
+    
+    console.log('标注', index, ':', label, '点数:', points.length);
     
     // 绘制多边形
     ctx.strokeStyle = ann.color || '#FF0000';
@@ -508,7 +611,6 @@ function drawAnnotationsPreview(canvas, img, annotations) {
     ctx.stroke();
     
     // 绘制标签
-    var label = ann.lesion_type || '未知';
     ctx.font = '16px Arial';
     var textWidth = ctx.measureText(label).width;
     
@@ -544,7 +646,28 @@ function drawAnnotations(canvas, img, annotations) {
       };
     });
     
-    console.log('标注', index, ':', ann.lesion_type, '点数:', points.length);
+    // 获取标注标签（支持新格式和旧格式）
+    var label = '未知';
+    if (ann.annotation_type) {
+      // 新版格式：使用annotation_type
+      var typeNames = {
+        'tooth_position': '牙位',
+        'tooth_disease': '牙体疾病',
+        'periodontal': '牙周疾病',
+        'restoration': '修复体',
+        'developmental': '发育异常',
+        'dentition': '牙列异常'
+      };
+      label = typeNames[ann.annotation_type] || ann.annotation_type;
+      if (ann.tooth_position) {
+        label += ': ' + ann.tooth_position;
+      }
+    } else if (ann.lesion_type) {
+      // 旧版格式：使用lesion_type
+      label = ann.lesion_type;
+    }
+    
+    console.log('标注', index, ':', label, '点数:', points.length);
     
     // 绘制多边形
     ctx.strokeStyle = ann.color || '#FF0000';
@@ -561,7 +684,6 @@ function drawAnnotations(canvas, img, annotations) {
     ctx.stroke();
     
     // 绘制标签（缩略图使用小字体）
-    var label = ann.lesion_type || '未知';
     ctx.font = '12px Arial';
     var textWidth = ctx.measureText(label).width;
     

@@ -1,0 +1,792 @@
+/**
+ * 口腔图片标注系统
+ * 支持牙齿边缘、牙位、牙体疾病、牙周疾病、修复体、发育异常、牙列异常的标注
+ */
+
+class OralAnnotationSystem {
+    constructor(config) {
+        this.canvas = document.getElementById(config.canvasId);
+        this.ctx = this.canvas.getContext('2d');
+        this.image = document.getElementById(config.imageElementId);
+        this.patientId = config.patientId;
+        this.oralImageId = config.oralImageId;
+        this.saveUrl = config.saveUrl;
+        this.loadUrl = config.loadUrl;
+        this.completeUrl = config.completeUrl;
+        
+        // 标注数据
+        this.annotations = [];
+        this.currentAnnotationType = 'tooth_boundary';
+        this.currentDentitionType = 'permanent';
+        this.selectedAnnotationIndex = -1;
+        
+        // 绘制状态
+        this.isDrawing = false;
+        this.currentPoints = [];
+        
+        // 颜色映射
+        this.colorMap = {
+            tooth_boundary: '#0d6efd',
+            tooth_position: '#198754',
+            tooth_disease: '#dc3545',
+            periodontal: '#ffc107',
+            restoration: '#17a2b8',
+            developmental: '#6c757d',
+            dentition: '#343a40'
+        };
+        
+        this.init();
+    }
+    
+    init() {
+        this.initCanvas();
+        this.initEventListeners();
+        this.loadAnnotations();
+    }
+    
+    initCanvas() {
+        // 等待图片加载完成
+        if (this.image.complete) {
+            this.resizeCanvas();
+        } else {
+            this.image.onload = () => this.resizeCanvas();
+        }
+    }
+    
+    resizeCanvas() {
+        this.canvas.width = this.image.width;
+        this.canvas.height = this.image.height;
+        this.redrawCanvas();
+    }
+    
+    initEventListeners() {
+        // 画布事件
+        this.canvas.addEventListener('mousedown', (e) => this.handleMouseDown(e));
+        this.canvas.addEventListener('mousemove', (e) => this.handleMouseMove(e));
+        this.canvas.addEventListener('contextmenu', (e) => this.handleRightClick(e));
+        
+        // 键盘事件
+        document.addEventListener('keydown', (e) => this.handleKeyDown(e));
+        
+        // 牙列类型选择
+        $('#dentitionType').change((e) => {
+            this.currentDentitionType = $(e.target).val();
+            this.updateAttributesPanel();
+        });
+        
+        // 标注类型按钮
+        $('.annotation-type-btn').click((e) => {
+            $('.annotation-type-btn').removeClass('active');
+            $(e.currentTarget).addClass('active');
+            this.currentAnnotationType = $(e.currentTarget).data('type');
+            this.updateAttributesPanel();
+            this.updateToolIndicator();
+            this.resetDrawing();
+        });
+        
+        // 初始化属性面板
+        this.updateAttributesPanel();
+        this.updateToolIndicator();
+    }
+    
+    handleMouseDown(e) {
+        if (e.button !== 0) return; // 只处理左键
+        
+        const coords = this.getCanvasCoords(e);
+        
+        if (!this.isDrawing) {
+            // 开始新的标注
+            this.isDrawing = true;
+            this.currentPoints = [coords];
+        } else {
+            // 添加新顶点
+            this.currentPoints.push(coords);
+        }
+        
+        this.redrawCanvas();
+        this.drawCurrentPolygon();
+    }
+    
+    handleMouseMove(e) {
+        if (!this.isDrawing || this.currentPoints.length === 0) return;
+        
+        this.redrawCanvas();
+        this.drawCurrentPolygon();
+        
+        // 显示预览线
+        const coords = this.getCanvasCoords(e);
+        const lastPoint = this.currentPoints[this.currentPoints.length - 1];
+        
+        this.ctx.strokeStyle = this.getColor() + '80';
+        this.ctx.lineWidth = 2;
+        this.ctx.setLineDash([5, 5]);
+        this.ctx.beginPath();
+        this.ctx.moveTo(lastPoint.x, lastPoint.y);
+        this.ctx.lineTo(coords.x, coords.y);
+        this.ctx.stroke();
+        this.ctx.setLineDash([]);
+    }
+    
+    handleRightClick(e) {
+        e.preventDefault();
+        
+        if (this.isDrawing && this.currentPoints.length >= 3) {
+            this.finishPolygon();
+        }
+        
+        return false;
+    }
+    
+    handleKeyDown(e) {
+        if (e.key === 'Escape') {
+            this.resetDrawing();
+        }
+    }
+    
+    getCanvasCoords(e) {
+        const rect = this.canvas.getBoundingClientRect();
+        return {
+            x: e.clientX - rect.left,
+            y: e.clientY - rect.top
+        };
+    }
+    
+    getColor() {
+        return this.colorMap[this.currentAnnotationType] || '#000000';
+    }
+    
+    drawCurrentPolygon() {
+        if (this.currentPoints.length < 1) return;
+        
+        const color = this.getColor();
+        
+        // 绘制顶点
+        this.ctx.fillStyle = color;
+        this.ctx.strokeStyle = color;
+        this.ctx.lineWidth = 3;
+        
+        this.currentPoints.forEach((point, index) => {
+            this.ctx.beginPath();
+            this.ctx.arc(point.x, point.y, 5, 0, 2 * Math.PI);
+            this.ctx.fill();
+            
+            // 第一个点用黄色标记
+            if (index === 0) {
+                this.ctx.fillStyle = '#FFFF00';
+                this.ctx.beginPath();
+                this.ctx.arc(point.x, point.y, 3, 0, 2 * Math.PI);
+                this.ctx.fill();
+                this.ctx.fillStyle = color;
+            }
+        });
+        
+        // 绘制边
+        if (this.currentPoints.length > 1) {
+            this.ctx.beginPath();
+            this.ctx.moveTo(this.currentPoints[0].x, this.currentPoints[0].y);
+            for (let i = 1; i < this.currentPoints.length; i++) {
+                this.ctx.lineTo(this.currentPoints[i].x, this.currentPoints[i].y);
+            }
+            this.ctx.stroke();
+        }
+    }
+    
+    finishPolygon() {
+        if (this.currentPoints.length < 3) {
+            alert('多边形至少需要3个顶点');
+            this.resetDrawing();
+            return;
+        }
+        
+        // 收集属性
+        const attributes = this.collectAttributes();
+        if (!attributes) {
+            this.resetDrawing();
+            return;
+        }
+        
+        // 转换为相对坐标
+        const relativePoints = this.currentPoints.map(p => ({
+            x: p.x / this.canvas.width,
+            y: p.y / this.canvas.height
+        }));
+        
+        // 创建标注对象
+        const annotation = {
+            annotation_type: this.currentAnnotationType,
+            tooth_position: attributes.tooth_position || null,
+            points: relativePoints,
+            color: this.getColor(),
+            attributes: attributes,
+            notes: $('#annotationNotes').val() || ''
+        };
+        
+        this.annotations.push(annotation);
+        this.resetDrawing();
+        this.updateAnnotationsList();
+        $('#annotationNotes').val('');
+    }
+    
+    resetDrawing() {
+        this.isDrawing = false;
+        this.currentPoints = [];
+        this.redrawCanvas();
+    }
+    
+    redrawCanvas() {
+        this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        
+        // 绘制所有已完成的标注
+        this.annotations.forEach((ann, index) => {
+            this.drawAnnotation(ann, index === this.selectedAnnotationIndex);
+        });
+        
+        // 绘制当前正在绘制的多边形
+        if (this.isDrawing && this.currentPoints.length > 0) {
+            this.drawCurrentPolygon();
+        }
+    }
+    
+    drawAnnotation(ann, isSelected) {
+        if (!ann.points || ann.points.length < 2) return;
+        
+        // 转换为绝对坐标
+        const points = ann.points.map(p => ({
+            x: p.x * this.canvas.width,
+            y: p.y * this.canvas.height
+        }));
+        
+        this.ctx.strokeStyle = isSelected ? '#FFFF00' : ann.color;
+        this.ctx.fillStyle = (ann.color || '#000000') + '30';
+        this.ctx.lineWidth = isSelected ? 4 : 2;
+        
+        // 绘制多边形
+        this.ctx.beginPath();
+        this.ctx.moveTo(points[0].x, points[0].y);
+        for (let i = 1; i < points.length; i++) {
+            this.ctx.lineTo(points[i].x, points[i].y);
+        }
+        this.ctx.closePath();
+        this.ctx.fill();
+        this.ctx.stroke();
+        
+        // 绘制标签
+        const label = this.getAnnotationLabel(ann);
+        this.ctx.font = 'bold 14px Arial';
+        this.ctx.fillStyle = ann.color || '#000000';
+        const textWidth = this.ctx.measureText(label).width;
+        
+        const labelX = points[0].x;
+        const labelY = Math.max(points[0].y - 10, 20);
+        
+        this.ctx.fillRect(labelX, labelY - 18, textWidth + 10, 22);
+        this.ctx.fillStyle = '#FFFFFF';
+        this.ctx.fillText(label, labelX + 5, labelY);
+    }
+    
+    getAnnotationLabel(ann) {
+        const typeNames = {
+            tooth_boundary: '边缘',
+            tooth_position: '牙位',
+            tooth_disease: '牙体',
+            periodontal: '牙周',
+            restoration: '修复',
+            developmental: '发育',
+            dentition: '牙列'
+        };
+        
+        let label = typeNames[ann.annotation_type] || '标注';
+        
+        if (ann.tooth_position) {
+            label += `: ${ann.tooth_position}`;
+        }
+        
+        return label;
+    }
+    
+    updateAnnotationsList() {
+        const container = $('#annotationsList');
+        const count = this.annotations.length;
+        
+        $('#annotationCount').text(count);
+        
+        if (count === 0) {
+            container.html('<p class="text-muted small text-center mb-0">暂无标注</p>');
+            return;
+        }
+        
+        let html = '';
+        this.annotations.forEach((ann, index) => {
+            const selected = index === this.selectedAnnotationIndex ? 'selected' : '';
+            const typeNames = {
+                tooth_boundary: '边缘提取',
+                tooth_position: '牙位标注',
+                tooth_disease: '牙体疾病',
+                periodontal: '牙周疾病',
+                restoration: '修复体',
+                developmental: '发育异常',
+                dentition: '牙列异常'
+            };
+            
+            html += `
+                <div class="card mb-2 annotation-card ${selected}" onclick="window.oralAnnotation.selectAnnotation(${index})">
+                    <div class="card-body p-2">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div class="flex-grow-1">
+                                <span class="badge badge-annotation-type" style="background-color: ${ann.color}">${typeNames[ann.annotation_type]}</span>
+                                ${ann.tooth_position ? `<span class="badge bg-secondary badge-annotation-type">${ann.tooth_position}</span>` : ''}
+                                <div class="small text-muted mt-1">${ann.points.length}个点</div>
+                                ${ann.notes ? `<div class="small text-muted mt-1">${ann.notes}</div>` : ''}
+                            </div>
+                            <button class="btn btn-sm btn-outline-danger" onclick="window.oralAnnotation.deleteAnnotation(${index}); event.stopPropagation();">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+        
+        container.html(html);
+    }
+    
+    selectAnnotation(index) {
+        this.selectedAnnotationIndex = index;
+        this.redrawCanvas();
+        this.updateAnnotationsList();
+    }
+    
+    deleteAnnotation(index) {
+        if (confirm('确定删除此标注吗？')) {
+            this.annotations.splice(index, 1);
+            if (this.selectedAnnotationIndex === index) {
+                this.selectedAnnotationIndex = -1;
+            } else if (this.selectedAnnotationIndex > index) {
+                this.selectedAnnotationIndex--;
+            }
+            this.updateAnnotationsList();
+            this.redrawCanvas();
+        }
+    }
+    
+    updateToolIndicator() {
+        const typeNames = {
+            tooth_boundary: '牙齿边缘提取',
+            tooth_position: '牙位标注',
+            tooth_disease: '牙体疾病标注',
+            periodontal: '牙周疾病标注',
+            restoration: '修复体标注',
+            developmental: '发育异常标注',
+            dentition: '牙列异常标注'
+        };
+        
+        $('#toolText').text(typeNames[this.currentAnnotationType] || '标注');
+        $('#toolIndicator').css('background-color', this.getColor());
+    }
+    
+    collectAttributes() {
+        // 根据当前标注类型收集属性
+        const formId = `#form_${this.currentAnnotationType}`;
+        const form = $(formId);
+        
+        if (form.length === 0) {
+            return {};
+        }
+        
+        const attributes = {};
+        
+        // 收集表单数据
+        form.find('input, select, textarea').each(function() {
+            const name = $(this).attr('name');
+            const value = $(this).val();
+            const type = $(this).attr('type');
+            
+            if (name) {
+                if (type === 'radio') {
+                    if ($(this).is(':checked')) {
+                        attributes[name] = value;
+                    }
+                } else if (type === 'checkbox') {
+                    if ($(this).is(':checked')) {
+                        attributes[name] = true;
+                    }
+                } else {
+                    attributes[name] = value;
+                }
+            }
+        });
+        
+        return attributes;
+    }
+    
+    loadAnnotations() {
+        var self = this;
+        $.ajax({
+            url: this.loadUrl,
+            type: 'GET',
+            success: function(response) {
+                if (response.success) {
+                    self.annotations = response.annotations || [];
+                    self.updateAnnotationsList();
+                    self.redrawCanvas();
+                }
+            },
+            error: function(xhr, status, error) {
+                console.error('加载标注失败:', error);
+            }
+        });
+    }
+    
+    saveAnnotations() {
+        $.ajax({
+            url: this.saveUrl,
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                annotations: this.annotations
+            }),
+            success: function(response) {
+                if (response.success) {
+                    alert('标注保存成功！');
+                } else {
+                    alert('保存失败：' + response.message);
+                }
+            },
+            error: function(xhr, status, error) {
+                alert('保存失败，请重试。错误：' + error);
+            }
+        });
+    }
+    
+    completeAnnotation() {
+        $.ajax({
+            url: this.completeUrl,
+            type: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({
+                annotations: this.annotations
+            }),
+            success: (response) => {
+                if (response.success) {
+                    alert('标注完成并提交审核成功！');
+                    window.location.href = `/patient/${this.patientId}`;
+                } else {
+                    alert('操作失败：' + response.message);
+                }
+            },
+            error: (xhr, status, error) {
+                alert('操作失败，请重试。错误：' + error);
+            }
+        });
+    }
+    
+    updateAttributesPanel() {
+        const panel = $('#attributesPanel');
+        let html = '';
+        
+        switch (this.currentAnnotationType) {
+            case 'tooth_boundary':
+                html = this.getToothBoundaryForm();
+                break;
+            case 'tooth_position':
+                html = this.getToothPositionForm();
+                break;
+            case 'tooth_disease':
+                html = this.getToothDiseaseForm();
+                break;
+            case 'periodontal':
+                html = this.getPeriodontalForm();
+                break;
+            case 'restoration':
+                html = this.getRestorationForm();
+                break;
+            case 'developmental':
+                html = this.getDevelopmentalForm();
+                break;
+            case 'dentition':
+                html = this.getDentitionForm();
+                break;
+        }
+        
+        panel.html(html);
+    }
+    
+    getToothBoundaryForm() {
+        return `
+            <form id="form_tooth_boundary">
+                <div class="mb-2">
+                    <label class="form-label small mb-1">牙位（可选）</label>
+                    ${this.getToothSelector()}
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">备注</label>
+                    <textarea class="form-control form-control-sm" id="annotationNotes" rows="2"></textarea>
+                </div>
+            </form>
+        `;
+    }
+    
+    getToothPositionForm() {
+        return `
+            <form id="form_tooth_position">
+                <div class="mb-2">
+                    <label class="form-label small mb-1">牙位</label>
+                    ${this.getToothSelector()}
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">萌出状态</label>
+                    <select class="form-select form-select-sm" name="eruption_status">
+                        <option value="未萌出">未萌出</option>
+                        <option value="萌出中">萌出中</option>
+                        <option value="完全萌出" selected>完全萌出</option>
+                    </select>
+                </div>
+                ${this.currentDentitionType !== 'deciduous' ? `
+                <div class="mb-2">
+                    <label class="form-label small mb-1">
+                        <input type="checkbox" name="has_impaction" id="hasImpaction"> 有阻生
+                    </label>
+                    <div id="impactionDetails" style="display:none;">
+                        <select class="form-select form-select-sm mb-1" name="impaction_position">
+                            <option value="水平阻生">水平阻生</option>
+                            <option value="近中阻生">近中阻生</option>
+                            <option value="远中阻生">远中阻生</option>
+                        </select>
+                        <select class="form-select form-select-sm" name="impaction_degree">
+                            <option value="轻度">轻度</option>
+                            <option value="中度">中度</option>
+                            <option value="重度">重度</option>
+                        </select>
+                    </div>
+                </div>
+                ` : ''}
+                ${this.currentDentitionType !== 'permanent' ? `
+                <div class="mb-2">
+                    <label class="form-label small mb-1">脱落情况（乳牙）</label>
+                    <select class="form-select form-select-sm" name="shedding_status">
+                        <option value="未脱落">未脱落</option>
+                        <option value="部分脱落">部分脱落</option>
+                        <option value="完全脱落">完全脱落</option>
+                    </select>
+                </div>
+                ` : ''}
+                <div class="mb-2">
+                    <label class="form-label small mb-1">备注</label>
+                    <textarea class="form-control form-control-sm" id="annotationNotes" rows="2"></textarea>
+                </div>
+            </form>
+        `;
+    }
+    
+    getToothDiseaseForm() {
+        return `
+            <form id="form_tooth_disease">
+                <div class="mb-2">
+                    <label class="form-label small mb-1">牙位</label>
+                    ${this.getToothSelector()}
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">疾病类型</label>
+                    <select class="form-select form-select-sm" name="disease_type" id="diseaseType">
+                        <option value="caries">龋齿</option>
+                        <option value="defect">牙体缺损</option>
+                        <option value="tetracycline">四环素牙</option>
+                        <option value="fluorosis">氟斑牙</option>
+                        <option value="demineralization">牙面脱矿</option>
+                        <option value="crack">釉质裂纹</option>
+                        <option value="wear">磨损</option>
+                    </select>
+                </div>
+                <div id="diseaseDetails">
+                    <!-- 动态加载疾病详情 -->
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">备注</label>
+                    <textarea class="form-control form-control-sm" id="annotationNotes" rows="2"></textarea>
+                </div>
+            </form>
+        `;
+    }
+    
+    getPeriodontalForm() {
+        return `
+            <form id="form_periodontal">
+                <div class="mb-2">
+                    <label class="form-label small mb-1">牙位</label>
+                    ${this.getToothSelector()}
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">疾病类型</label>
+                    <select class="form-select form-select-sm" name="disease_type" id="periodontalType">
+                        <option value="gingivitis">牙龈炎症</option>
+                        <option value="recession">牙龈退缩</option>
+                    </select>
+                </div>
+                <div id="periodontalDetails">
+                    <!-- 动态加载详情 -->
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">备注</label>
+                    <textarea class="form-control form-control-sm" id="annotationNotes" rows="2"></textarea>
+                </div>
+            </form>
+        `;
+    }
+    
+    getRestorationForm() {
+        return `
+            <form id="form_restoration">
+                <div class="mb-2">
+                    <label class="form-label small mb-1">牙位</label>
+                    ${this.getToothSelector()}
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">修复体类型</label>
+                    <select class="form-select form-select-sm" name="restoration_type">
+                        <option value="树脂充填体">树脂充填体</option>
+                        <option value="玻璃离子充填体">玻璃离子充填体</option>
+                        <option value="水门汀充填体">水门汀充填体</option>
+                        <option value="金属充填体">金属充填体</option>
+                        <option value="树脂嵌体">树脂嵌体</option>
+                        <option value="瓷嵌体">瓷嵌体</option>
+                        <option value="金属嵌体">金属嵌体</option>
+                        <option value="金属全冠">金属全冠</option>
+                        <option value="烤瓷全冠">烤瓷全冠</option>
+                        <option value="全瓷全冠">全瓷全冠</option>
+                        <option value="树脂贴面">树脂贴面</option>
+                        <option value="瓷贴面">瓷贴面</option>
+                        <option value="金属固定桥">金属固定桥</option>
+                        <option value="烤瓷固定桥">烤瓷固定桥</option>
+                        <option value="全瓷固定桥">全瓷固定桥</option>
+                        <option value="种植体基台">种植体基台</option>
+                        <option value="种植体上部修复体">种植体上部修复体</option>
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">备注</label>
+                    <textarea class="form-control form-control-sm" id="annotationNotes" rows="2"></textarea>
+                </div>
+            </form>
+        `;
+    }
+    
+    getDevelopmentalForm() {
+        return `
+            <form id="form_developmental">
+                <div class="mb-2">
+                    <label class="form-label small mb-1">牙位</label>
+                    ${this.getToothSelector()}
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">异常类型</label>
+                    <select class="form-select form-select-sm" name="anomaly_type" id="anomalyType">
+                        <option value="多生牙">多生牙</option>
+                        <option value="缺牙">缺牙</option>
+                        <option value="畸形中央尖">畸形中央尖</option>
+                        <option value="牙中牙">牙中牙</option>
+                        <option value="融合牙">融合牙</option>
+                        <option value="双生牙">双生牙</option>
+                        <option value="过小牙">过小牙</option>
+                        <option value="过大牙">过大牙</option>
+                        <option value="萌出过早">萌出过早</option>
+                        <option value="萌出过迟">萌出过迟</option>
+                        <option value="异位萌出">异位萌出</option>
+                    </select>
+                </div>
+                <div id="anomalyDetails">
+                    <!-- 动态加载详情 -->
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">备注</label>
+                    <textarea class="form-control form-control-sm" id="annotationNotes" rows="2"></textarea>
+                </div>
+            </form>
+        `;
+    }
+    
+    getDentitionForm() {
+        return `
+            <form id="form_dentition">
+                <div class="mb-2">
+                    <label class="form-label small mb-1">牙位（可多选）</label>
+                    ${this.getToothSelector()}
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">异常类型</label>
+                    <select class="form-select form-select-sm" name="anomaly_type" id="dentitionAnomalyType">
+                        <option value="crowding">牙列拥挤</option>
+                        <option value="spacing">牙列间隙</option>
+                        <option value="anterior_crossbite">前牙反合</option>
+                        <option value="deep_overjet">前牙深覆盖</option>
+                        <option value="deep_overbite">前牙深覆合</option>
+                        <option value="posterior_crossbite">后牙反合</option>
+                        <option value="scissor_bite">后牙锁合</option>
+                    </select>
+                </div>
+                <div id="dentitionDetails">
+                    <!-- 动态加载详情 -->
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small mb-1">备注</label>
+                    <textarea class="form-control form-control-sm" id="annotationNotes" rows="2"></textarea>
+                </div>
+            </form>
+        `;
+    }
+    
+    getToothSelector() {
+        let html = '<select class="form-select form-select-sm" name="tooth_position">';
+        
+        if (this.currentDentitionType === 'permanent' || this.currentDentitionType === 'mixed') {
+            html += '<optgroup label="恒牙">';
+            // 右上颌 11-18
+            for (let i = 1; i <= 8; i++) {
+                html += `<option value="1${i}">1${i}</option>`;
+            }
+            // 左上颌 21-28
+            for (let i = 1; i <= 8; i++) {
+                html += `<option value="2${i}">2${i}</option>`;
+            }
+            // 左下颌 31-38
+            for (let i = 1; i <= 8; i++) {
+                html += `<option value="3${i}">3${i}</option>`;
+            }
+            // 右下颌 41-48
+            for (let i = 1; i <= 8; i++) {
+                html += `<option value="4${i}">4${i}</option>`;
+            }
+            html += '</optgroup>';
+        }
+        
+        if (this.currentDentitionType === 'deciduous' || this.currentDentitionType === 'mixed') {
+            html += '<optgroup label="乳牙">';
+            // 右上颌 A1-A5
+            for (let i = 1; i <= 5; i++) {
+                html += `<option value="A${i}">A${i}</option>`;
+            }
+            // 左上颌 B1-B5
+            for (let i = 1; i <= 5; i++) {
+                html += `<option value="B${i}">B${i}</option>`;
+            }
+            // 左下颌 C1-C5
+            for (let i = 1; i <= 5; i++) {
+                html += `<option value="C${i}">C${i}</option>`;
+            }
+            // 右下颌 D1-D5
+            for (let i = 1; i <= 5; i++) {
+                html += `<option value="D${i}">D${i}</option>`;
+            }
+            html += '</optgroup>';
+        }
+        
+        html += '<optgroup label="其他">';
+        html += '<option value="多生牙">多生牙</option>';
+        html += '<option value="融合牙">融合牙</option>';
+        html += '</optgroup>';
+        
+        html += '</select>';
+        
+        return html;
+    }
+}
+

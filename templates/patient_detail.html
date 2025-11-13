@@ -1,37 +1,37 @@
 {% extends "base.html" %}
-{% block title %}病人详情 - {{ patient.patient_id }}{% endblock %}
+{% block title %}病人详情 - {{ patient.internal_record_id or '未填写' }}{% endblock %}
 {% set record = patient.medical_record %}
-{% if record.present_illness %}
+{% if record and record.present_illness %}
     {% set present_illness = record.present_illness|from_json %}
 {% else %}
     {% set present_illness = {} %}
 {% endif %}
-{% if record.past_history %}
+{% if record and record.past_history %}
     {% set past_history = record.past_history|from_json %}
 {% else %}
     {% set past_history = {} %}
 {% endif %}
-{% if record.family_history %}
+{% if record and record.family_history %}
     {% set family_history = record.family_history|from_json %}
 {% else %}
     {% set family_history = {} %}
 {% endif %}
-{% if record.periodontal_condition %}
+{% if record and record.periodontal_condition %}
     {% set periodontal_condition = record.periodontal_condition|from_json %}
 {% else %}
     {% set periodontal_condition = {} %}
 {% endif %}
-{% if record.facial_examination %}
+{% if record and record.facial_examination %}
     {% set facial_examination = record.facial_examination|from_json %}
 {% else %}
     {% set facial_examination = {} %}
 {% endif %}
-{% if record.auxiliary_examination %}
+{% if record and record.auxiliary_examination %}
     {% set auxiliary_examination = record.auxiliary_examination|from_json %}
 {% else %}
     {% set auxiliary_examination = {} %}
 {% endif %}
-{% if record.treatment_plan %}
+{% if record and record.treatment_plan %}
     {% set treatment_plan = record.treatment_plan|from_json %}
 {% else %}
     {% set treatment_plan = {} %}
@@ -55,7 +55,7 @@
 
 {% block content %}
 <div class="container mt-4">
-    <h2><i class="bi bi-person"></i> 病人 ID: {{ patient.patient_id }}
+    <h2><i class="bi bi-person"></i> 病历号: {{ patient.internal_record_id or '未填写' }}
         {% if patient.status == 'completed' %}<span class="badge bg-success">已完成</span>
         {% elif patient.status == 'in_progress' %}<span class="badge bg-info">标注中</span>
         {% else %}<span class="badge bg-warning">待标注</span>{% endif %}
@@ -347,7 +347,7 @@
                     </div>
                     {% endif %}
                     
-                    {% if current_user.role in ['reviewer','admin'] and patient.medical_record.is_completed %}
+                    {% if current_user.role in ['reviewer','admin'] and patient.medical_record and patient.medical_record.is_completed %}
                     <div class="mb-3 p-2 border rounded">
                         <div class="d-flex justify-content-between align-items-center mb-2">
                             <div>
@@ -373,11 +373,11 @@
                     {% if current_user.role != 'reviewer' or current_user.is_admin() %}
                     <div class="d-grid gap-2">
                         <a href="{{ url_for('main.annotate_medical_record', patient_id=patient.id) }}" class="btn btn-primary">
-                            <i class="bi bi-pencil"></i> {% if patient.medical_record.annotator_id %}继续标注{% else %}开始标注{% endif %}
+                            <i class="bi bi-pencil"></i> {% if patient.medical_record and patient.medical_record.annotator_id %}继续标注{% else %}开始标注{% endif %}
                         </a>
                     </div>
                     {% endif %}
-                    {% if patient.medical_record.annotator_id %}
+                    {% if patient.medical_record and patient.medical_record.annotator_id %}
                     <small class="text-muted d-block mt-2">
                         标注者: {{ patient.medical_record.annotator.username }}<br>
                         更新时间: {{ patient.medical_record.updated_at|beijing_time }}
@@ -392,18 +392,104 @@
             </div>
         </div>
         
+        <!-- 面部图片 -->
         <div class="col-md-6 mb-4">
-            <div class="card border-success">
-                <div class="card-header bg-success text-white">
-                    <h5 class="mb-0"><i class="bi bi-image"></i> 口腔图片 ({{ patient.oral_images|length }}张)</h5>
+            {% set facial_images = patient.oral_images|selectattr('image_type', 'equalto', 'facial')|list %}
+            <div class="card border-primary">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0"><i class="bi bi-person-square"></i> 面部图片 ({{ facial_images|length }}张)</h5>
                 </div>
                 <div class="card-body">
+                    {% if facial_images %}
                     <div class="row">
-                    {% for img in patient.oral_images %}
+                    {% for img in facial_images %}
+                    <div class="col-md-12 mb-3">
+                        <div class="border rounded p-2">
+                            <div class="d-flex align-items-center mb-2">
+                                <span class="badge bg-info me-2">
+                                    {% if img.photo_type == 'frontal' %}正面照
+                                    {% elif img.photo_type == 'lateral' %}侧面照
+                                    {% elif img.photo_type == 'smile' %}微笑照
+                                    {% else %}{{ img.photo_type }}{% endif %}
+                                </span>
+                            </div>
+                            <div class="oral-image-container mb-2" style="cursor: pointer;" onclick="showImagePreview('{{ url_for('static', filename=img.image_path) }}', {{ img.id }}, {{ patient.id }})">
+                                <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid oral-img" id="oral-img-{{ img.id }}" alt="面部图片" data-image-id="{{ img.id }}" data-patient-id="{{ patient.id }}">
+                                <canvas class="oral-image-canvas" id="oral-canvas-{{ img.id }}"></canvas>
+                            </div>
+                            {% if current_user.role in ['reviewer','admin'] and img.is_completed %}
+                            <div class="mb-2 small">
+                                审核状态：
+                                {% if img.review_status == 'approved' %}
+                                <span class="badge bg-success">通过</span>
+                                {% elif img.review_status == 'rejected' %}
+                                <span class="badge bg-danger">驳回</span>
+                                {% else %}
+                                <span class="badge bg-secondary">待审核</span>
+                                {% endif %}
+                            </div>
+                            <div class="mb-2">
+                                <textarea id="imgNote-{{ img.id }}" class="form-control form-control-sm" rows="2" placeholder="可填写驳回原因或通过意见">{{ img.review_notes or '' }}</textarea>
+                            </div>
+                            <div class="btn-group btn-group-sm mb-2">
+                                <button class="btn btn-success" onclick="submitImageReview({{ img.id }}, 'approve')">通过</button>
+                                <button class="btn btn-danger" onclick="submitImageReview({{ img.id }}, 'reject')">驳回</button>
+                            </div>
+                            {% endif %}
+                            {% if current_user.role != 'reviewer' or current_user.is_admin() %}
+                            <div class="d-grid mb-2">
+                                <a href="{{ url_for('main.annotate_facial_unified', patient_id=patient.id) }}" class="btn btn-sm btn-primary">
+                                    <i class="bi bi-geo-alt"></i> 面部统一标注
+                                </a>
+                            </div>
+                            {% endif %}
+                            <small class="text-muted d-block">
+                                {% if img.annotator_id %}
+                                标注者: {{ img.annotator.username }}
+                                {% else %}
+                                <span class="text-warning">未标注</span>
+                                {% endif %}
+                            </small>
+                        </div>
+                    </div>
+                    {% endfor %}
+                    </div>
+                    {% else %}
+                    <p class="text-muted text-center mb-0">暂无面部图片</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        
+        <!-- 口腔内图片 -->
+        <div class="col-md-6 mb-4">
+            {% set intraoral_images = patient.oral_images|selectattr('image_type', 'equalto', 'intraoral')|list %}
+            {% set completed_intraoral = intraoral_images|selectattr('is_completed', 'equalto', True)|list %}
+            {% set pending_intraoral = completed_intraoral|selectattr('review_status', 'equalto', None)|list + completed_intraoral|selectattr('review_status', 'equalto', 'pending')|list %}
+            <div class="card border-success">
+                <div class="card-header bg-success text-white">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0"><i class="bi bi-image"></i> 口腔内图片 ({{ intraoral_images|length }}张)</h5>
+                        {% if current_user.role in ['reviewer','admin'] and pending_intraoral|length > 0 %}
+                        <div class="btn-group btn-group-sm">
+                            <button class="btn btn-light" onclick="submitOralAnnotationsReview({{ patient.id }}, 'approve')">
+                                <i class="bi bi-check-circle"></i> 统一通过
+                            </button>
+                            <button class="btn btn-light" onclick="submitOralAnnotationsReview({{ patient.id }}, 'reject')">
+                                <i class="bi bi-x-circle"></i> 统一驳回
+                            </button>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="card-body">
+                    {% if intraoral_images %}
+                    <div class="row">
+                    {% for img in intraoral_images %}
                     <div class="col-md-6 mb-3">
                         <div class="border rounded p-2">
                             <div class="oral-image-container mb-2" style="cursor: pointer;" onclick="showImagePreview('{{ url_for('static', filename=img.image_path) }}', {{ img.id }}, {{ patient.id }})">
-                                <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid oral-img" id="oral-img-{{ img.id }}" alt="口腔图片" data-image-id="{{ img.id }}" data-patient-id="{{ patient.id }}">
+                                <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid oral-img" id="oral-img-{{ img.id }}" alt="口腔内图片" data-image-id="{{ img.id }}" data-patient-id="{{ patient.id }}">
                                 <canvas class="oral-image-canvas" id="oral-canvas-{{ img.id }}"></canvas>
                             </div>
                             {% if current_user.role in ['reviewer','admin'] and img.is_completed %}
@@ -428,7 +514,7 @@
                             {% if current_user.role != 'reviewer' or current_user.is_admin() %}
                             <div class="d-grid mb-2">
                                 <a href="{{ url_for('main.annotate_oral_image', patient_id=patient.id, image_id=img.id) }}" class="btn btn-sm btn-success">
-                                    <i class="bi bi-pencil"></i> 标注图片 {{loop.index}}
+                                    <i class="bi bi-pencil"></i> 口腔标注 {{loop.index}}
                                 </a>
                             </div>
                             {% endif %}
@@ -444,6 +530,9 @@
                     </div>
                     {% endfor %}
                     </div>
+                    {% else %}
+                    <p class="text-muted text-center mb-0">暂无口腔内图片</p>
+                    {% endif %}
                 </div>
             </div>
         </div>
@@ -746,6 +835,19 @@ function submitImageReview(imageId, action) {
     const url = '{{ url_for("main.review_oral_image", image_id=0) }}'.replace('0', imageId);
     const notesEl = document.getElementById('imgNote-' + imageId);
     const notes = notesEl ? notesEl.value : '';
+    postJSON(url, { action, notes }).then(data => {
+        alert(data.message || (action==='approve'?'已通过':'已驳回'));
+        location.reload();
+    }).catch(()=>alert('请求失败'));
+}
+
+// 统一审核口腔内图片（审核人）
+function submitOralAnnotationsReview(patientId, action) {
+    if (!confirm('确认要' + (action === 'approve' ? '通过' : '驳回') + '该患者的所有口腔内图片标注吗？')) {
+        return;
+    }
+    const url = '{{ url_for("main.review_oral_annotations_unified", patient_id=0) }}'.replace('0', patientId);
+    const notes = prompt('请输入审核备注（可选）：') || '';
     postJSON(url, { action, notes }).then(data => {
         alert(data.message || (action==='approve'?'已通过':'已驳回'));
         location.reload();
