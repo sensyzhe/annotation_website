@@ -105,6 +105,32 @@
         font-size: 11px;
         padding: 4px 8px;
     }
+    
+    .image-list-item {
+        cursor: pointer;
+        padding: 8px;
+        border: 2px solid transparent;
+        border-radius: 4px;
+        margin-bottom: 5px;
+        transition: all 0.2s;
+    }
+    
+    .image-list-item:hover {
+        background: #f0f0f0;
+    }
+    
+    .image-list-item.active {
+        border-color: #007bff;
+        background: #e7f3ff;
+    }
+    
+    .image-list-thumbnail {
+        width: 100%;
+        height: 60px;
+        object-fit: cover;
+        border-radius: 4px;
+        margin-bottom: 5px;
+    }
 </style>
 {% endblock %}
 
@@ -120,7 +146,10 @@
                             <h5 class="mb-0">
                                 <i class="bi bi-image"></i> 口腔图片标注 
                                 <span class="badge bg-primary">病历号: {{ patient.internal_record_id }}</span>
-                                <span class="badge bg-info">图片 #{{ oral_image.id }}</span>
+                                <span class="badge bg-info" id="currentImageBadge">图片 #{{ oral_image.id }}</span>
+                                {% if intraoral_images|length > 1 %}
+                                <span class="badge bg-secondary">共 {{ intraoral_images|length }} 张</span>
+                                {% endif %}
                             </h5>
                         </div>
                         <div class="btn-group">
@@ -141,17 +170,46 @@
     </div>
     
     <div class="row">
-        <!-- 左侧：图片标注区域 -->
+        <!-- 左侧：图片列表和标注区域 -->
         <div class="col-md-8">
             <div class="card">
                 <div class="card-header bg-light">
                     <h6 class="mb-0"><i class="bi bi-pencil-square"></i> 标注区域</h6>
                 </div>
-                <div class="card-body text-center" style="background: #f8f9fa;">
-                    <div id="imageContainer">
-                        <img src="{{ url_for('static', filename=oral_image.image_path) }}" id="oralImage" alt="口腔图片">
-                        <canvas id="canvas"></canvas>
+                <div class="card-body">
+                    {% if intraoral_images|length > 1 %}
+                    <div class="row">
+                        <!-- 图片列表 -->
+                        <div class="col-md-3 mb-3">
+                            <div class="list-group" id="imageList">
+                                {% for img in intraoral_images %}
+                                <a href="#" class="list-group-item list-group-item-action image-list-item {% if loop.first %}active{% endif %}" 
+                                   data-image-id="{{ img.id }}" 
+                                   data-image-path="{{ url_for('static', filename=img.image_path) }}">
+                                    <img src="{{ url_for('static', filename=img.image_path) }}" 
+                                         class="image-list-thumbnail" alt="图片 {{ loop.index }}">
+                                    <div class="small text-center">图片 #{{ loop.index }}</div>
+                                </a>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        <!-- 标注区域 -->
+                        <div class="col-md-9 text-center" style="background: #f8f9fa;">
+                            <div id="imageContainer">
+                                <img src="{{ url_for('static', filename=oral_image.image_path) }}" id="oralImage" alt="口腔图片">
+                                <canvas id="canvas"></canvas>
+                            </div>
+                        </div>
                     </div>
+                    {% else %}
+                    <!-- 单张图片时直接显示 -->
+                    <div class="text-center" style="background: #f8f9fa;">
+                        <div id="imageContainer">
+                            <img src="{{ url_for('static', filename=oral_image.image_path) }}" id="oralImage" alt="口腔图片">
+                            <canvas id="canvas"></canvas>
+                        </div>
+                    </div>
+                    {% endif %}
                 </div>
                 <div class="card-footer">
                     <div class="alert alert-info mb-0 py-2">
@@ -248,10 +306,20 @@
                 <!-- 已有标注列表 -->
                 <div class="card">
                     <div class="card-header bg-secondary text-white py-2">
-                        <h6 class="mb-0">
-                            <i class="bi bi-list-ul"></i> 标注列表 
-                            <span class="badge bg-light text-dark" id="annotationCount">0</span>
-                        </h6>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h6 class="mb-0">
+                                <i class="bi bi-list-ul"></i> 标注列表 
+                                <span class="badge bg-light text-dark ms-2" id="annotationCount">0</span>
+                            </h6>
+                            <div class="btn-group btn-group-sm">
+                                <button class="btn btn-outline-light btn-sm" id="hideAllAnnotations" title="隐藏所有标注">
+                                    <i class="bi bi-eye-slash"></i>
+                                </button>
+                                <button class="btn btn-outline-light btn-sm" id="showAllAnnotations" title="显示所有标注">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                            </div>
+                        </div>
                     </div>
                     <div class="card-body p-2" id="annotationsList" style="max-height: 400px; overflow-y: auto;">
                         <p class="text-muted small text-center mb-0">暂无标注</p>
@@ -272,32 +340,143 @@
 <script src="{{ url_for('static', filename='js/oral_annotation.js') }}"></script>
 <script>
 $(document).ready(function() {
+    // 存储所有图片信息
+    const images = [
+        {% for img in intraoral_images %}
+        {
+            id: {{ img.id }},
+            path: '{{ url_for("static", filename=img.image_path) }}',
+            saveUrl: '{{ url_for("main.save_oral_annotations", patient_id=patient.id, image_id=img.id) }}',
+            loadUrl: '{{ url_for("main.get_oral_annotations", patient_id=patient.id, image_id=img.id) }}',
+            completeUrl: '{{ url_for("main.complete_oral_image", patient_id=patient.id, image_id=img.id) }}'
+        }{% if not loop.last %},{% endif %}
+        {% endfor %}
+    ];
+    
+    let currentImageIndex = 0;
+    let oralAnnotationSystem = null;
+    
     // 初始化标注系统
-    window.oralAnnotation = new OralAnnotationSystem({
-        canvasId: 'canvas',
-        imageElementId: 'oralImage',
-        patientId: {{ patient.id }},
-        oralImageId: {{ oral_image.id }},
-        saveUrl: '{{ url_for("main.save_oral_annotations", patient_id=patient.id, image_id=oral_image.id) }}',
-        loadUrl: '{{ url_for("main.get_oral_annotations", patient_id=patient.id, image_id=oral_image.id) }}',
-        completeUrl: '{{ url_for("main.complete_oral_image", patient_id=patient.id, image_id=oral_image.id) }}',
-        redirectUrl: '{{ url_for("main.view_patient", patient_id=patient.id) }}'
+    function initAnnotationSystem(imageIndex) {
+        const image = images[imageIndex];
+        if (!image) return;
+        
+        // 如果已有系统，先保存当前标注（异步保存，不阻塞切换）
+        if (oralAnnotationSystem && oralAnnotationSystem.annotations && oralAnnotationSystem.annotations.length > 0) {
+            try {
+                oralAnnotationSystem.saveAnnotations();
+            } catch(e) {
+                console.warn('保存标注时出错:', e);
+            }
+        }
+        
+        // 清理旧的标注系统
+        if (oralAnnotationSystem) {
+            // 清理事件监听器
+            const canvas = document.getElementById('canvas');
+            if (canvas) {
+                const newCanvas = canvas.cloneNode(true);
+                canvas.parentNode.replaceChild(newCanvas, canvas);
+            }
+        }
+        
+        // 创建新的标注系统
+        oralAnnotationSystem = new OralAnnotationSystem({
+            canvasId: 'canvas',
+            imageElementId: 'oralImage',
+            patientId: {{ patient.id }},
+            oralImageId: image.id,
+            saveUrl: image.saveUrl,
+            loadUrl: image.loadUrl,
+            completeUrl: image.completeUrl,
+            redirectUrl: '{{ url_for("main.patient.patients") }}'
+        });
+        
+        // 将标注系统挂载到window，以便列表项的onclick可以访问
+        window.oralAnnotation = oralAnnotationSystem;
+        
+        // 更新当前图片标识
+        $('#currentImageBadge').text('图片 #' + image.id);
+    }
+    
+    // 切换图片
+    function switchImage(imageIndex) {
+        if (imageIndex < 0 || imageIndex >= images.length) return;
+        if (imageIndex === currentImageIndex) return; // 如果已经是当前图片，不切换
+        
+        const image = images[imageIndex];
+        const imageElement = document.getElementById('oralImage');
+        
+        // 更新活动状态
+        $('#imageList .image-list-item').removeClass('active');
+        $('#imageList .image-list-item').eq(imageIndex).addClass('active');
+        
+        // 切换图片
+        const oldSrc = imageElement.src;
+        imageElement.src = image.path;
+        
+        // 如果图片路径相同，直接初始化（避免重复加载）
+        if (oldSrc === imageElement.src) {
+            currentImageIndex = imageIndex;
+            initAnnotationSystem(imageIndex);
+            return;
+        }
+        
+        // 等待图片加载完成后重新初始化标注系统
+        const onImageLoad = function() {
+            currentImageIndex = imageIndex;
+            initAnnotationSystem(imageIndex);
+            imageElement.removeEventListener('load', onImageLoad);
+        };
+        
+        imageElement.addEventListener('load', onImageLoad);
+        
+        // 如果图片已缓存，立即触发
+        if (imageElement.complete) {
+            onImageLoad();
+        }
+    }
+    
+    // 图片列表点击事件
+    $('#imageList .image-list-item').click(function(e) {
+        e.preventDefault();
+        const index = $(this).index();
+        switchImage(index);
     });
+    
+    // 初始化第一个图片
+    initAnnotationSystem(0);
     
     // 保存按钮
     $('#saveBtn').click(function() {
-        window.oralAnnotation.saveAnnotations();
+        if (oralAnnotationSystem) {
+            oralAnnotationSystem.saveAnnotations();
+        }
     });
     
     // 完成按钮
     $('#completeBtn').click(function() {
-        if (window.oralAnnotation.annotations.length === 0) {
+        if (!oralAnnotationSystem || oralAnnotationSystem.annotations.length === 0) {
             alert('请至少添加一个标注');
             return;
         }
         
         if (confirm('确认完成此图片的标注吗？完成后将提交审核。')) {
-            window.oralAnnotation.completeAnnotation();
+            oralAnnotationSystem.completeAnnotation();
+        }
+    });
+    
+    // 一键隐藏所有标注
+    $('#hideAllAnnotations').click(function() {
+        if (oralAnnotationSystem) {
+            oralAnnotationSystem.hideAllAnnotations();
+        }
+    });
+    
+    // 一键显示所有标注
+    $('#showAllAnnotations').click(function() {
+        if (oralAnnotationSystem) {
+            oralAnnotationSystem.showAllAnnotations();
         }
     });
 });

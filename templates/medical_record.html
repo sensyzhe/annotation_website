@@ -2110,7 +2110,7 @@
                                 <a href="{{ url_for('main.view_patient', patient_id=patient.id) }}" class="btn btn-secondary">
                                     <i class="bi bi-arrow-left"></i> 病人详情
                                 </a>
-                                <a href="{% if current_user.role == 'reviewer' %}{{ url_for('main.review_dashboard') }}{% else %}{{ url_for('main.patients') }}{% endif %}" class="btn btn-outline-secondary">
+                                <a href="{% if current_user.role == 'reviewer' %}{{ url_for('main.review_dashboard') }}{% else %}{{ url_for('main.patient.patients') }}{% endif %}" class="btn btn-outline-secondary">
                                     <i class="bi bi-list"></i> 列表
                                 </a>
                             </div>
@@ -2243,11 +2243,19 @@ function loadOCRResults() {
             } else if (data.success && data.has_ocr) {
                 displayOCRResults(data.ocr_results);
                 
-                // 显示自动填充按钮和数据
+                // 自动填充到表单（如果后台还没完全填充，前端补充填充）
                 if (data.has_auto_filled && data.auto_filled_data) {
-                    displayAutoFilledData(data.auto_filled_data);
                     // 自动填充到表单（只填充空字段）
                     fillFormFromAutoFilledData(data.auto_filled_data);
+                    
+                    // 显示简单的提示信息（不显示详细结构，因为已经自动填充到表单了）
+                    const ocrContent = document.getElementById('ocrContent');
+                    ocrContent.innerHTML += `
+                        <div class="alert alert-success mt-3">
+                            <i class="bi bi-check-circle"></i> 大模型自动填充已完成
+                            <div class="small mt-1">数据已自动填充到表单中（只填充空字段）</div>
+                        </div>
+                    `;
                 } else if (data.status === 'llm_failed') {
                     // 大模型处理失败或未配置
                     const ocrContent = document.getElementById('ocrContent');
@@ -2328,57 +2336,9 @@ function displayOCRResults(ocrResults) {
     ocrContent.innerHTML = html;
 }
 
-// 显示自动填充数据
-function displayAutoFilledData(autoFilledData) {
-    // 查找或创建自动填充卡片
-    let autoFillCard = document.getElementById('autoFillCard');
-    if (!autoFillCard) {
-        const ocrCard = document.getElementById('ocrResultCard');
-        autoFillCard = document.createElement('div');
-        autoFillCard.id = 'autoFillCard';
-        autoFillCard.className = 'card mb-3 border-success';
-        autoFillCard.innerHTML = `
-            <div class="card-header bg-success text-white">
-                <div class="d-flex justify-content-between align-items-center">
-                    <span><i class="bi bi-magic"></i> 大模型自动填充结果</span>
-                    <button class="btn btn-sm btn-light" onclick="applyAutoFill()">
-                        <i class="bi bi-check-circle"></i> 应用到表单
-                    </button>
-                </div>
-            </div>
-            <div class="card-body" id="autoFillContent"></div>
-        `;
-        ocrCard.parentNode.insertBefore(autoFillCard, ocrCard.nextSibling);
-    }
-    
-    const autoFillContent = document.getElementById('autoFillContent');
-    let html = '<div class="row">';
-    
-    // 基本信息
-    if (autoFilledData.hospital_name) html += `<div class="col-md-6 mb-2"><strong>医院名称：</strong> ${autoFilledData.hospital_name}</div>`;
-    if (autoFilledData.patient_name) html += `<div class="col-md-6 mb-2"><strong>患者姓名：</strong> ${autoFilledData.patient_name}</div>`;
-    if (autoFilledData.gender) html += `<div class="col-md-6 mb-2"><strong>性别：</strong> ${autoFilledData.gender}</div>`;
-    if (autoFilledData.age) html += `<div class="col-md-6 mb-2"><strong>年龄：</strong> ${autoFilledData.age}</div>`;
-    if (autoFilledData.phone) html += `<div class="col-md-6 mb-2"><strong>联系电话：</strong> ${autoFilledData.phone}</div>`;
-    
-    // 主诉
-    if (autoFilledData.chief_complaint) {
-        html += '<div class="col-12 mb-2"><strong>主诉：</strong><p class="mb-0">' + autoFilledData.chief_complaint + '</p></div>';
-    }
-    
-    // 诊断
-    if (autoFilledData.primary_diagnosis) {
-        html += '<div class="col-12 mb-2"><strong>主要诊断：</strong><p class="mb-0">' + autoFilledData.primary_diagnosis + '</p></div>';
-    }
-    
-    html += '</div>';
-    html += '<div class="alert alert-info mt-2 mb-0 small">';
-    html += '<i class="bi bi-info-circle"></i> 点击"应用到表单"按钮，将自动填充的数据应用到病历表单中（只填充空字段）';
-    html += '</div>';
-    
-    autoFillContent.innerHTML = html;
-    autoFillCard.style.display = 'block';
-}
+// 注意：displayAutoFilledData 函数已移除
+// 因为后台已经自动填充到数据库，前端只需要调用 fillFormFromAutoFilledData 补充填充即可
+// 不再需要显示详细的大模型填充结果卡片
 
 // 显示大模型处理状态
 function displayLLMProcessingStatus(llmLog = '') {
@@ -4103,7 +4063,7 @@ $(document).ready(function() {
             success: function(response) {
                 if (response.success) {
                     alert(response.message + '\n您可以继续标注其他内容或返回列表。');
-                    window.location.href = '{{ url_for("main.view_patient", patient_id=patient.id) }}';
+                    window.location.href = '{{ url_for("main.patient.patients") }}';
                 } else {
                     alert(response.message);
                 }

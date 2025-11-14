@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+{% block title %}用户统计 - {{ stats.user.username }}{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2><i class="bi bi-person-badge"></i> 用户统计详情</h2>
+        <a href="{{ url_for('main.admin_dashboard') }}" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left"></i> 返回管理后台
+        </a>
+    </div>
+    
+    <!-- 用户基本信息 -->
+    <div class="card mb-4 shadow-sm">
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0"><i class="bi bi-person"></i> 用户信息</h5>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-3">
+                    <strong>用户名：</strong>{{ stats.user.username }}
+                </div>
+                <div class="col-md-3">
+                    <strong>用户ID：</strong>#{{ stats.user.id }}
+                </div>
+                <div class="col-md-3">
+                    <strong>角色：</strong>
+                    {% if stats.user.role == 'admin' %}
+                    <span class="badge bg-warning text-dark">管理员</span>
+                    {% elif stats.user.role == 'uploader' %}
+                    <span class="badge bg-info">上传者</span>
+                    {% elif stats.user.role == 'annotator' %}
+                    <span class="badge bg-success">标注人</span>
+                    {% elif stats.user.role == 'reviewer' %}
+                    <span class="badge bg-primary">审核人</span>
+                    {% endif %}
+                </div>
+                <div class="col-md-3">
+                    <strong>注册时间：</strong>{{ stats.user.created_at|beijing_time('%Y-%m-%d %H:%M') if stats.user.created_at else '未知' }}
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 上传统计 -->
+    <div class="card mb-4 shadow-sm">
+        <div class="card-header bg-info text-white">
+            <h5 class="mb-0"><i class="bi bi-upload"></i> 上传统计</h5>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-3">
+                    <div class="text-center p-3 border rounded">
+                        <h3 class="text-primary mb-0">{{ stats.upload.patients_count }}</h3>
+                        <p class="mb-0 small text-muted">上传病人数</p>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-center p-3 border rounded">
+                        <h3 class="text-primary mb-0">{{ stats.upload.medical_records_count }}</h3>
+                        <p class="mb-0 small text-muted">上传病历数</p>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-center p-3 border rounded">
+                        <h3 class="text-primary mb-0">{{ stats.upload.images_count }}</h3>
+                        <p class="mb-0 small text-muted">上传图片总数</p>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-center p-3 border rounded">
+                        <h3 class="text-secondary mb-0">{{ stats.upload.facial_images_count }}</h3>
+                        <p class="mb-0 small text-muted">面部图片</p>
+                        <h3 class="text-success mb-0 mt-2">{{ stats.upload.intraoral_images_count }}</h3>
+                        <p class="mb-0 small text-muted">口腔内图片</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 标注统计 -->
+    <div class="card mb-4 shadow-sm">
+        <div class="card-header bg-success text-white">
+            <h5 class="mb-0"><i class="bi bi-pencil-square"></i> 标注统计</h5>
+        </div>
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <div class="text-center p-3 border rounded">
+                        <h3 class="text-success mb-0">{{ stats.annotation.medical_records_count }}</h3>
+                        <p class="mb-0 small text-muted">标注病历数</p>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-center p-3 border rounded">
+                        <h3 class="text-success mb-0">{{ stats.annotation.images_count }}</h3>
+                        <p class="mb-0 small text-muted">标注图片总数</p>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-center p-3 border rounded">
+                        <h3 class="text-secondary mb-0">{{ stats.annotation.facial_images_count }}</h3>
+                        <p class="mb-0 small text-muted">面部图片</p>
+                        <h3 class="text-success mb-0 mt-2">{{ stats.annotation.intraoral_images_count }}</h3>
+                        <p class="mb-0 small text-muted">口腔内图片</p>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-center p-3 border rounded">
+                        <h3 class="text-warning mb-0">{{ stats.annotation.total_annotations }}</h3>
+                        <p class="mb-0 small text-muted">标注总数</p>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 标注类型统计 -->
+            {% if stats.annotation.annotation_types %}
+            <div class="mt-4">
+                <h6 class="mb-3"><i class="bi bi-tags"></i> 标注类型分布</h6>
+                <div class="row">
+                    {% set type_names = {
+                        'tooth_position': '牙位标注',
+                        'tooth_disease': '牙体疾病',
+                        'periodontal': '牙周疾病',
+                        'restoration': '修复体',
+                        'developmental': '发育异常',
+                        'dentition': '牙列异常'
+                    } %}
+                    {% for ann_type, count in stats.annotation.annotation_types.items() %}
+                    <div class="col-md-4 mb-2">
+                        <div class="d-flex justify-content-between align-items-center p-2 border rounded">
+                            <span><strong>{{ type_names.get(ann_type, ann_type) }}：</strong></span>
+                            <span class="badge bg-success">{{ count }} 个</span>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% else %}
+            <div class="alert alert-info">
+                <i class="bi bi-info-circle"></i> 暂无标注类型统计
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    
+    <!-- 审核统计 -->
+    <div class="card mb-4 shadow-sm">
+        <div class="card-header bg-warning text-dark">
+            <h5 class="mb-0"><i class="bi bi-check2-square"></i> 审核统计</h5>
+        </div>
+        <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <div class="text-center p-3 border rounded">
+                        <h3 class="text-warning mb-0">{{ stats.review.medical_records_count }}</h3>
+                        <p class="mb-0 small text-muted">审核病历数</p>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-center p-3 border rounded">
+                        <h3 class="text-warning mb-0">{{ stats.review.images_count }}</h3>
+                        <p class="mb-0 small text-muted">审核图片总数</p>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-center p-3 border rounded">
+                        <h3 class="text-secondary mb-0">{{ stats.review.facial_images_count }}</h3>
+                        <p class="mb-0 small text-muted">面部图片</p>
+                        <h3 class="text-success mb-0 mt-2">{{ stats.review.intraoral_images_count }}</h3>
+                        <p class="mb-0 small text-muted">口腔内图片</p>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-center p-3 border rounded">
+                        <h3 class="text-success mb-0">{{ stats.review.approved_count }}</h3>
+                        <p class="mb-0 small text-muted">通过数</p>
+                        <h3 class="text-danger mb-0 mt-2">{{ stats.review.rejected_count }}</h3>
+                        <p class="mb-0 small text-muted">驳回数</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 汇总统计 -->
+    <div class="card shadow-sm">
+        <div class="card-header bg-dark text-white">
+            <h5 class="mb-0"><i class="bi bi-graph-up"></i> 汇总统计</h5>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-4">
+                    <div class="text-center p-4 border rounded bg-light">
+                        <h2 class="text-primary mb-2">{{ stats.upload.patients_count + stats.annotation.medical_records_count + stats.review.medical_records_count }}</h2>
+                        <p class="mb-0"><strong>总工作量（病人/病历）</strong></p>
+                        <small class="text-muted">上传 + 标注 + 审核</small>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-center p-4 border rounded bg-light">
+                        <h2 class="text-success mb-2">{{ stats.upload.images_count + stats.annotation.images_count + stats.review.images_count }}</h2>
+                        <p class="mb-0"><strong>总工作量（图片）</strong></p>
+                        <small class="text-muted">上传 + 标注 + 审核</small>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="text-center p-4 border rounded bg-light">
+                        <h2 class="text-warning mb-2">{{ stats.annotation.total_annotations }}</h2>
+                        <p class="mb-0"><strong>标注总数</strong></p>
+                        <small class="text-muted">所有标注对象</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+

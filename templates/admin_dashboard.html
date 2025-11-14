@@ -4,9 +4,14 @@
 <div class="container mt-4">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h2><i class="bi bi-shield-lock"></i> 管理后台</h2>
-        <a href="{{ url_for('main.patients') }}" class="btn btn-outline-secondary">
-            <i class="bi bi-arrow-left"></i> 返回主页
-        </a>
+        <div>
+            <a href="{{ url_for('main.bug_reports') }}" class="btn btn-outline-danger me-2">
+                <i class="bi bi-bug"></i> Bug反馈管理
+            </a>
+            <a href="{{ url_for('main.patient.patients') }}" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left"></i> 返回主页
+            </a>
+        </div>
     </div>
     
     <!-- 统计卡片 -->
@@ -119,6 +124,9 @@
                             {% endif %}
                         </td>
                         <td>
+                            <a href="{{ url_for('main.user_statistics', user_id=user.id) }}" class="btn btn-sm btn-outline-primary me-1" title="查看详细统计">
+                                <i class="bi bi-graph-up"></i> 统计
+                            </a>
                             {% if user.id != current_user.id %}
                             <button type="button" class="btn btn-sm btn-outline-danger" onclick="deleteUser({{ user.id }}, '{{ user.username }}', {{ 'true' if user.is_admin() else 'false' }})">
                                 <i class="bi bi-trash"></i> 删除
@@ -192,8 +200,10 @@
                         </td>
                         <td><strong>病历号: {{ patient.internal_record_id or '未填写' }}</strong></td>
                         <td>
-                            {% if patient.status == 'completed' %}
-                                <span class="badge bg-success">已完成</span>
+                            {% if patient.status == 'reviewed' %}
+                                <span class="badge bg-success">已审核通过</span>
+                            {% elif patient.status == 'completed' %}
+                                <span class="badge bg-primary">已完成标注</span>
                             {% elif patient.status == 'in_progress' %}
                                 <span class="badge bg-info">标注中</span>
                             {% else %}

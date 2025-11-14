@@ -30,147 +30,55 @@
                 </div>
                 <div class="card-body">
                     {% if pending_records %}
-                    <div class="row">
+                    <div style="max-height: 500px; overflow-y: auto;">
                         {% for r in pending_records %}
-                        <div class="col-md-6 mb-3">
-                            <div class="card border-primary">
-                                <div class="card-header bg-primary text-white">
-                                    <h6 class="mb-0">病人 #{{ r.patient_id }} - 病历标注</h6>
+                        <div class="mb-3 p-3 border border-primary rounded">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div>
+                                    <strong>病人 #{{ r.patient_id }}</strong>
+                                    <span class="badge bg-info ms-2">{{ r.patient.internal_record_id if r.patient else '未填写' }}</span>
+                                    <small class="text-muted ms-2">病历标注待审核</small>
                                 </div>
-                                <div class="card-body">
-                                    <div class="row">
-                                        <div class="col-md-4 mb-2">
+                                <div class="btn-group btn-group-sm">
+                                    <button class="btn btn-success" onclick="reviewRecord({{ r.patient_id }}, 'approve')">
+                                        <i class="bi bi-check-circle"></i> 通过
+                                    </button>
+                                    <button class="btn btn-danger" onclick="reviewRecord({{ r.patient_id }}, 'reject')">
+                                        <i class="bi bi-x-circle"></i> 驳回
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="d-flex align-items-start p-2 bg-light rounded">
+                                <div class="me-3">
                                             {% if r.images %}
-                                                <!-- 显示多张病历图片 -->
-                                                <div class="row g-1">
                                                     {% set sorted_images = r.images|sort(attribute='image_order')|list %}
-                                                    {% for img in sorted_images[:4] %}
-                                                    <div class="col-6">
-                                                        <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid rounded border previewable" alt="病历图片{{ loop.index }}" data-src="{{ url_for('static', filename=img.image_path) }}" style="cursor: pointer;">
+                                        {% set first_image = sorted_images[0] %}
+                                        <div style="width: 80px; height: 80px; overflow: hidden; border: 1px solid #ddd; border-radius: 4px; cursor: pointer;" onclick="showMedicalRecordPreview({{ r.patient_id }})">
+                                            <img src="{{ url_for('static', filename=first_image.image_path) }}" class="img-fluid" style="width: 100%; height: 100%; object-fit: cover;" alt="病历图片">
                                                     </div>
-                                                    {% endfor %}
-                                                </div>
-                                                {% if sorted_images|length > 4 %}
-                                                <small class="text-muted">共{{ sorted_images|length }}张图片</small>
+                                        {% if sorted_images|length > 1 %}
+                                        <small class="text-muted d-block mt-1 text-center">共{{ sorted_images|length }}张</small>
                                                 {% endif %}
                                             {% elif r.image_path %}
-                                                <!-- 兼容旧数据：只有单张图片 -->
-                                            <img src="{{ url_for('static', filename=r.image_path) }}" class="img-fluid rounded border previewable" alt="病历图片" data-src="{{ url_for('static', filename=r.image_path) }}" style="cursor: pointer;">
+                                        <div style="width: 80px; height: 80px; overflow: hidden; border: 1px solid #ddd; border-radius: 4px; cursor: pointer;" onclick="showMedicalRecordPreview({{ r.patient_id }})">
+                                            <img src="{{ url_for('static', filename=r.image_path) }}" class="img-fluid" style="width: 100%; height: 100%; object-fit: cover;" alt="病历图片">
+                                        </div>
                                             {% else %}
-                                            <div class="text-muted small">无病历图片</div>
+                                        <div style="width: 80px; height: 80px; border: 1px solid #ddd; border-radius: 4px; display: flex; align-items: center; justify-content: center; background: #f8f9fa;">
+                                            <small class="text-muted">无图片</small>
+                                        </div>
                                             {% endif %}
                                         </div>
-                                        <div class="col-md-8">
-                                            <h6 class="text-primary mb-2">标注内容（完整）</h6>
-                                            <div style="max-height: 500px; overflow-y: auto;">
-                                                <table class="table table-sm table-bordered">
-                                                    <tbody>
-                                                        <!-- 1. 口腔一般情况 -->
-                                                        <tr class="table-info"><td colspan="2" class="fw-bold">1. 口腔一般情况</td></tr>
-                                                        <tr><td class="fw-bold" style="width: 40%;">口腔卫生</td><td>{{ r.oral_hygiene or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">牙周</td><td>{{ r.periodontal or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">龋齿</td><td>{{ r.dental_caries or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">滞留乳牙</td><td>{{ r.retained_deciduous_teeth or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">早失牙</td><td>{{ r.early_lost_teeth or '-' }}</td></tr>
-                                                        
-                                                        <!-- 2. 𬌗类型 -->
-                                                        <tr class="table-info"><td colspan="2" class="fw-bold">2. 𬌗类型</td></tr>
-                                                        <tr><td class="fw-bold">𬌗类型</td><td>{{ r.occlusion_type or '-' }}</td></tr>
-                                                        
-                                                        <!-- 3. 磨牙关系 -->
-                                                        <tr class="table-info"><td colspan="2" class="fw-bold">3. 磨牙关系</td></tr>
-                                                        <tr><td class="fw-bold">磨牙关系</td><td>{{ r.molar_relationship or '-' }}</td></tr>
-                                                        
-                                                        <!-- 4. 前牙覆𬌗 -->
-                                                        <tr class="table-info"><td colspan="2" class="fw-bold">4. 前牙覆𬌗</td></tr>
-                                                        <tr><td class="fw-bold">前牙覆𬌗</td><td>{{ r.anterior_overbite or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">咬伤龈肉</td><td>{{ r.gingival_bite or '-' }}</td></tr>
-                                                        
-                                                        <!-- 5. 前牙覆盖 -->
-                                                        <tr class="table-info"><td colspan="2" class="fw-bold">5. 前牙覆盖</td></tr>
-                                                        <tr><td class="fw-bold">前牙覆盖</td><td>{{ r.anterior_overjet or '-' }}{% if r.anterior_overjet_mm %} ({{ r.anterior_overjet_mm }}mm){% endif %}</td></tr>
-                                                        
-                                                        <!-- 6. 前牙开𬌗 -->
-                                                        <tr class="table-info"><td colspan="2" class="fw-bold">6. 前牙开𬌗</td></tr>
-                                                        <tr><td class="fw-bold">前牙开𬌗</td><td>{{ r.anterior_open_bite or '-' }}{% if r.anterior_open_bite_mm %} ({{ r.anterior_open_bite_mm }}mm){% endif %}</td></tr>
-                                                        
-                                                        <!-- 7. 牙列拥挤 -->
-                                                        <tr class="table-info"><td colspan="2" class="fw-bold">7. 牙列拥挤</td></tr>
-                                                        <tr><td class="fw-bold">上牙弓拥挤</td><td>{{ r.upper_crowding or '-' }}{% if r.upper_crowding_mm %} ({{ r.upper_crowding_mm }}mm){% endif %}</td></tr>
-                                                        <tr><td class="fw-bold">下牙弓拥挤</td><td>{{ r.lower_crowding or '-' }}{% if r.lower_crowding_mm %} ({{ r.lower_crowding_mm }}mm){% endif %}</td></tr>
-                                                        
-                                                        <!-- 8. 牙弓特征 -->
-                                                        <tr class="table-info"><td colspan="2" class="fw-bold">8. 牙弓特征</td></tr>
-                                                        <tr><td class="fw-bold">牙弓宽度</td><td>{{ r.arch_width or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">纵𬌗曲线</td><td>{{ r.occlusal_curve or '-' }}</td></tr>
-                                                        
-                                                        <!-- 9. 错𬌗牙齿 -->
-                                                        <tr class="table-info"><td colspan="2" class="fw-bold">9. 错𬌗牙齿</td></tr>
-                                                        <tr><td class="fw-bold">反𬌗</td><td>{{ r.crossbite or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">唇颊向</td><td>{{ r.labial_buccal or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">舌腭向</td><td>{{ r.lingual_palatal or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">低位</td><td>{{ r.infraposition or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">高位</td><td>{{ r.supraposition or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">下颌后退</td><td>{{ r.mandibular_retrusion or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">开𬌗</td><td>{{ r.open_bite or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">拥挤</td><td>{{ r.crowding or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">锁𬌗</td><td>{{ r.scissors_bite or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">扭转</td><td>{{ r.rotation or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">内翻</td><td>{{ r.inversion or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">外翻</td><td>{{ r.eversion or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">多生牙</td><td>{{ r.supernumerary_teeth or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">先天缺失</td><td>{{ r.congenital_missing or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">发育不良</td><td>{{ r.hypoplasia or '-' }}</td></tr>
-                                                        
-                                                        <!-- 10. 中线 -->
-                                                        <tr class="table-info"><td colspan="2" class="fw-bold">10. 中线</td></tr>
-                                                        <tr><td class="fw-bold">上中线</td><td>{{ r.upper_midline or '-' }}{% if r.upper_midline_mm %} ({{ r.upper_midline_mm }}mm){% endif %}</td></tr>
-                                                        <tr><td class="fw-bold">下中线</td><td>{{ r.lower_midline or '-' }}{% if r.lower_midline_mm %} ({{ r.lower_midline_mm }}mm){% endif %}</td></tr>
-                                                        
-                                                        <!-- 11. 其他 -->
-                                                        <tr class="table-info"><td colspan="2" class="fw-bold">11. 其他</td></tr>
-                                                        <tr><td class="fw-bold">其他备注</td><td>{{ r.other_notes or '-' }}</td></tr>
-                                                        
-                                                        <!-- 12. 颌体 -->
-                                                        <tr class="table-info"><td colspan="2" class="fw-bold">12. 颌体</td></tr>
-                                                        <tr><td class="fw-bold">上颌</td><td>{{ r.maxilla or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">下颌</td><td>{{ r.mandible or '-' }}</td></tr>
-                                                        
-                                                        <!-- 13. 齿槽座 -->
-                                                        <tr class="table-info"><td colspan="2" class="fw-bold">13. 齿槽座</td></tr>
-                                                        <tr><td class="fw-bold">上齿槽座</td><td>{{ r.upper_alveolar or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">下齿槽座</td><td>{{ r.lower_alveolar or '-' }}</td></tr>
-                                                        
-                                                        <!-- 14. 面部 -->
-                                                        <tr class="table-info"><td colspan="2" class="fw-bold">14. 面部</td></tr>
-                                                        <tr><td class="fw-bold">面部对称性</td><td>{{ r.facial_symmetry or '-' }}{% if r.facial_symmetry_mm %} ({{ r.facial_symmetry_mm }}mm){% endif %}</td></tr>
-                                                        <tr><td class="fw-bold">面中1/3</td><td>{{ r.middle_third or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">面下1/3</td><td>{{ r.lower_third or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">颊唇沟</td><td>{{ r.nasolabial_fold or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">开唇露齿</td><td>{{ r.lip_incompetence or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">颊窝</td><td>{{ r.buccal_fossa or '-' }}</td></tr>
-                                                        <tr><td class="fw-bold">关节检查</td><td>{{ r.joint_examination or '-' }}</td></tr>
-                                                    </tbody>
-                                                </table>
+                                <div class="flex-grow-1">
+                                    <div class="mb-2">
+                                        <small class="text-muted d-block">标注人：{{ r.annotator.username if r.annotator else '未知' }}</small>
+                                        {% if r.updated_at %}
+                                        <small class="text-muted">标注时间：{{ r.updated_at|beijing_time('%m-%d %H:%M') }}</small>
+                                        {% endif %}
                                             </div>
-                                            <div class="small text-muted mt-2">
-                                                标注人：{{ r.annotator.username if r.annotator else '未知' }}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div class="card-footer">
-                                    <div class="btn-group btn-group-sm w-100">
-                                        <a class="btn btn-outline-secondary" href="{{ url_for('main.view_patient', patient_id=r.patient_id) }}" target="_blank">
-                                            <i class="bi bi-eye"></i> 查看病人
-                                        </a>
-                                        <button class="btn btn-success" onclick="reviewRecord({{ r.patient_id }}, 'approve')">
-                                            <i class="bi bi-check-circle"></i> 通过
+                                    <button class="btn btn-sm btn-outline-primary" onclick="showMedicalRecordPreview({{ r.patient_id }})">
+                                        <i class="bi bi-info-circle"></i> 查看详细
                                         </button>
-                                        <button class="btn btn-danger" onclick="reviewRecord({{ r.patient_id }}, 'reject')">
-                                            <i class="bi bi-x-circle"></i> 驳回
-                                        </button>
-                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -205,7 +113,6 @@
                                     <small class="text-muted ms-2">{{ images|length }} 张图片待审核</small>
                                 </div>
                                 <div class="btn-group btn-group-sm">
-                                    <a class="btn btn-outline-secondary" href="{{ url_for('main.view_patient', patient_id=patient_id) }}" target="_blank">查看病人</a>
                                     <button class="btn btn-success" onclick="reviewOralAnnotationsUnified({{ patient_id }}, 'approve')">统一通过</button>
                                     <button class="btn btn-danger" onclick="reviewOralAnnotationsUnified({{ patient_id }}, 'reject')">统一驳回</button>
                                 </div>
@@ -220,6 +127,9 @@
                                         <div class="flex-grow-1">
                                             <small class="d-block">图片 #{{ img.id }}</small>
                                             <small class="text-muted">标注: {{ img.annotations|length }} 个</small>
+                                            <button class="btn btn-sm btn-outline-primary mt-1" onclick="event.stopPropagation(); showAnnotationPreview('{{ url_for('static', filename=img.image_path) }}', {{ img.id }}, {{ img.patient_id }})">
+                                                <i class="bi bi-info-circle"></i> 查看详细
+                                            </button>
                                         </div>
                                     </div>
                                 </div>
@@ -244,7 +154,6 @@
                                     <small class="text-muted ms-2">{{ images|length }} 张图片待审核</small>
                                 </div>
                                 <div class="btn-group btn-group-sm">
-                                    <a class="btn btn-outline-secondary" href="{{ url_for('main.view_patient', patient_id=patient_id) }}" target="_blank">查看病人</a>
                                     <button class="btn btn-success" onclick="reviewFacialAnnotationsUnified({{ patient_id }}, 'approve')">统一通过</button>
                                     <button class="btn btn-danger" onclick="reviewFacialAnnotationsUnified({{ patient_id }}, 'reject')">统一驳回</button>
                                 </div>
@@ -253,12 +162,15 @@
                                 {% for img in images %}
                                 <div class="col-6">
                                     <div class="d-flex align-items-start p-2 bg-light rounded">
-                                        <div class="thumbnail-container me-2" style="width: 60px; height: 60px; overflow: hidden; border: 1px solid #ddd; border-radius: 4px; cursor: pointer;" onclick="showAnnotationPreview('{{ url_for('static', filename=img.image_path) }}', {{ img.id }}, {{ img.patient_id }})">
+                                        <div class="thumbnail-container me-2" style="width: 60px; height: 60px; overflow: hidden; border: 1px solid #ddd; border-radius: 4px; cursor: pointer;" onclick="showFacialAnnotationPreview('{{ url_for('static', filename=img.image_path) }}', {{ img.id }}, {{ img.patient_id }}, '{{ img.photo_type or '' }}')">
                                             <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid" style="width: 100%; height: 100%; object-fit: cover;" alt="图片">
                                         </div>
                                         <div class="flex-grow-1">
                                             <small class="d-block">图片 #{{ img.id }}</small>
                                             <small class="text-muted">{{ img.photo_type or '面部' }}</small>
+                                            <button class="btn btn-sm btn-outline-primary mt-1" onclick="event.stopPropagation(); showFacialAnnotationPreview('{{ url_for('static', filename=img.image_path) }}', {{ img.id }}, {{ img.patient_id }}, '{{ img.photo_type or '' }}')">
+                                                <i class="bi bi-info-circle"></i> 查看详细
+                                            </button>
                                         </div>
                                     </div>
                                 </div>
@@ -334,36 +246,73 @@
                 <div class="card-body">
                     {% if reviewed_images %}
                     <div style="max-height: 500px; overflow-y: auto;">
-                    <ul class="list-group">
-                        {% for img in reviewed_images %}
-                            <li class="list-group-item">
-                                <div class="d-flex justify-content-between align-items-start">
-                                    <div>
-                                        <strong>病人 #{{ img.patient_id }} 图片 #{{ img.id }}</strong>
-                                        <span class="badge {% if img.review_status=='approved' %}bg-success{% else %}bg-danger{% endif %} ms-2">
-                                            {{ '通过' if img.review_status=='approved' else '驳回' }}
-                                        </span>
-                                        <div class="small text-muted mt-1">
-                                            {% if img.reviewer %}
-                                            审核人：{{ img.reviewer.username }}
-                                            {% endif %}
-                                            {% if img.reviewed_at %}
-                                            <br>审核时间：{{ img.reviewed_at|beijing_time }}
-                                            {% endif %}
-                                        </div>
-                                        {% if img.review_notes %}
-                                        <div class="small mt-1">
-                                            <strong>备注：</strong>{{ img.review_notes }}
-                                        </div>
-                                        {% endif %}
-                                    </div>
-                                    <a href="{{ url_for('main.annotate_oral_image', patient_id=img.patient_id, image_id=img.id) }}" class="btn btn-sm btn-outline-primary" target="_blank">
-                                        <i class="bi bi-eye"></i> 查看
-                                    </a>
+                    <!-- 直接遍历所有已审核图片，根据image_type分类显示 -->
+                    {% set intraoral_list = reviewed_images|selectattr('image_type', 'equalto', 'intraoral')|list %}
+                    {% set facial_list = reviewed_images|selectattr('image_type', 'equalto', 'facial')|list %}
+                    
+                    <!-- 口腔内图片 -->
+                    {% if intraoral_list %}
+                    <div class="mb-3">
+                        <h6 class="text-success"><i class="bi bi-image"></i> 口腔内图片 ({{ intraoral_list|length }} 张)</h6>
+                        {% for img in intraoral_list %}
+                        <div class="mb-2 p-2 border border-success rounded">
+                            <div class="d-flex align-items-start">
+                                <div class="thumbnail-container me-2" style="width: 60px; height: 60px; overflow: hidden; border: 1px solid #ddd; border-radius: 4px; cursor: pointer;" onclick="showAnnotationPreview('{{ url_for('static', filename=img.image_path) }}', {{ img.id }}, {{ img.patient_id }})">
+                                    <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid" style="width: 100%; height: 100%; object-fit: cover;" alt="图片">
                                 </div>
-                        </li>
+                                <div class="flex-grow-1">
+                                    <small class="d-block"><strong>图片 #{{ img.id }}</strong> - 病人 #{{ img.patient_id }} ({{ img.patient.internal_record_id or '未填写' }})</small>
+                                    <small class="text-muted">标注: {{ img.annotations|length }} 个</small>
+                                    {% if img.reviewer %}
+                                    <small class="text-muted d-block">审核人: {{ img.reviewer.username }}</small>
+                                    {% endif %}
+                                    {% if img.reviewed_at %}
+                                    <small class="text-muted d-block">审核时间: {{ img.reviewed_at|beijing_time }}</small>
+                                    {% endif %}
+                                    <small class="badge {% if img.review_status == 'approved' %}bg-success{% else %}bg-danger{% endif %}">
+                                        {{ '已通过' if img.review_status == 'approved' else '已驳回' }}
+                                    </small>
+                                    <button class="btn btn-sm btn-outline-primary mt-1" onclick="event.stopPropagation(); showAnnotationPreview('{{ url_for('static', filename=img.image_path) }}', {{ img.id }}, {{ img.patient_id }})">
+                                        <i class="bi bi-info-circle"></i> 查看详细
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
                         {% endfor %}
-                    </ul>
+                    </div>
+                    {% endif %}
+                    
+                    <!-- 面部图片 -->
+                    {% if facial_list %}
+                    <div class="mb-3">
+                        <h6 class="text-primary"><i class="bi bi-person-square"></i> 面部图片 ({{ facial_list|length }} 张)</h6>
+                        {% for img in facial_list %}
+                        <div class="mb-2 p-2 border border-primary rounded">
+                            <div class="d-flex align-items-start">
+                                <div class="thumbnail-container me-2" style="width: 60px; height: 60px; overflow: hidden; border: 1px solid #ddd; border-radius: 4px; cursor: pointer;" onclick="showFacialAnnotationPreview('{{ url_for('static', filename=img.image_path) }}', {{ img.id }}, {{ img.patient_id }}, '{{ img.photo_type or '' }}')">
+                                    <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid" style="width: 100%; height: 100%; object-fit: cover;" alt="图片">
+                                </div>
+                                <div class="flex-grow-1">
+                                    <small class="d-block"><strong>图片 #{{ img.id }}</strong> - 病人 #{{ img.patient_id }} ({{ img.patient.internal_record_id or '未填写' }})</small>
+                                    <small class="text-muted">{{ img.photo_type or '面部' }}</small>
+                                    {% if img.reviewer %}
+                                    <small class="text-muted d-block">审核人: {{ img.reviewer.username }}</small>
+                                    {% endif %}
+                                    {% if img.reviewed_at %}
+                                    <small class="text-muted d-block">审核时间: {{ img.reviewed_at|beijing_time }}</small>
+                                    {% endif %}
+                                    <small class="badge {% if img.review_status == 'approved' %}bg-success{% else %}bg-danger{% endif %}">
+                                        {{ '已通过' if img.review_status == 'approved' else '已驳回' }}
+                                    </small>
+                                    <button class="btn btn-sm btn-outline-primary mt-1" onclick="event.stopPropagation(); showFacialAnnotationPreview('{{ url_for('static', filename=img.image_path) }}', {{ img.id }}, {{ img.patient_id }}, '{{ img.photo_type or '' }}')">
+                                        <i class="bi bi-info-circle"></i> 查看详细
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
                     </div>
                     {% else %}
                     <p class="text-muted text-center py-4">暂无已审核口腔图片</p>
@@ -376,6 +325,8 @@
 {% endblock %}
 
 {% block extra_js %}
+<!-- 加载标注系统JS以使用统一的字段标签映射 -->
+<script src="{{ url_for('static', filename='js/oral_annotation.js') }}"></script>
 <script>
 function postJSON(url, data) {
     return fetch(url, {
@@ -386,17 +337,1562 @@ function postJSON(url, data) {
 }
 function reviewRecord(patientId, action) {
     const url = '{{ url_for("main.review_medical_record", patient_id=0) }}'.replace('0', patientId);
-    postJSON(url, { action }).then(data => {
-        alert(data.message || (action==='approve'?'已通过':'已驳回'));
+    
+    // 如果是驳回操作，需要输入备注
+    if (action === 'reject') {
+        // 使用模态框输入备注
+        showReviewNotesModal(patientId, action, url, '病历标注');
+    } else {
+        // 通过操作，直接提交（可选备注）
+        if (confirm('确认要通过该病历标注吗？')) {
+            const notes = prompt('请输入审核备注（可选）：') || '';
+            postJSON(url, { action, notes }).then(data => {
+                alert(data.message || '已通过');
         location.reload();
-    }).catch(()=>alert('请求失败'));
+            }).catch(() => alert('请求失败'));
+        }
+    }
+}
+
+// 显示审核备注输入模态框
+function showReviewNotesModal(patientId, action, url, itemType) {
+    // 创建模态框
+    const modalId = 'reviewNotesModal_' + patientId;
+    let modal = document.getElementById(modalId);
+    
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = modalId;
+        modal.className = 'modal fade';
+        
+        // 转义 URL 和 action 以避免 XSS
+        const escapedUrl = url.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const escapedAction = action.replace(/'/g, "\\'");
+        
+        modal.innerHTML = 
+            '<div class="modal-dialog">' +
+                '<div class="modal-content">' +
+                    '<div class="modal-header">' +
+                        '<h5 class="modal-title">' +
+                            '<i class="bi bi-exclamation-triangle text-danger"></i> 驳回' + escapeHtml(itemType) +
+                        '</h5>' +
+                        '<button type="button" class="btn-close" data-bs-dismiss="modal"></button>' +
+                    '</div>' +
+                    '<div class="modal-body">' +
+                        '<div class="mb-3">' +
+                            '<label for="reviewNotes_' + patientId + '" class="form-label">' +
+                                '<strong class="text-danger">驳回原因（必填）</strong>' +
+                            '</label>' +
+                            '<textarea id="reviewNotes_' + patientId + '" class="form-control" rows="4" ' +
+                                'placeholder="请详细说明驳回原因，以便标注人员修改..."></textarea>' +
+                        '</div>' +
+                    '</div>' +
+                    '<div class="modal-footer">' +
+                        '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>' +
+                        '<button type="button" class="btn btn-danger" onclick="submitReviewWithNotes(' + patientId + ', \'' + escapedAction + '\', \'' + escapedUrl + '\')">' +
+                            '<i class="bi bi-x-circle"></i> 确认驳回' +
+                        '</button>' +
+                    '</div>' +
+                '</div>' +
+            '</div>';
+        document.body.appendChild(modal);
+    }
+    
+    // 清空之前的输入
+    const notesTextarea = document.getElementById('reviewNotes_' + patientId);
+    if (notesTextarea) {
+        notesTextarea.value = '';
+    }
+    
+    // 显示模态框
+    const bsModal = new bootstrap.Modal(modal);
+    bsModal.show();
+}
+
+// 提交审核（带备注）
+function submitReviewWithNotes(patientId, action, url) {
+    const notesTextarea = document.getElementById('reviewNotes_' + patientId);
+    const notes = notesTextarea ? notesTextarea.value.trim() : '';
+    
+    if (action === 'reject' && !notes) {
+        alert('驳回时必须填写驳回原因！');
+        if (notesTextarea) {
+            notesTextarea.focus();
+        }
+        return;
+    }
+    
+    // 关闭模态框
+    const modalId = 'reviewNotesModal_' + patientId;
+    const modal = document.getElementById(modalId);
+    if (modal) {
+        const bsModal = bootstrap.Modal.getInstance(modal);
+        if (bsModal) {
+            bsModal.hide();
+        }
+    }
+    
+    // 提交审核
+    postJSON(url, { action, notes }).then(data => {
+        alert(data.message || (action === 'approve' ? '已通过' : '已驳回'));
+        location.reload();
+    }).catch(() => alert('请求失败'));
 }
 function reviewImage(imageId, action) {
     const url = '{{ url_for("main.review_oral_image", image_id=0) }}'.replace('0', imageId);
-    postJSON(url, { action }).then(data => {
-        alert(data.message || (action==='approve'?'已通过':'已驳回'));
+    
+    // 如果是驳回操作，需要输入备注
+    if (action === 'reject') {
+        // 使用模态框输入备注（使用 imageId 作为唯一标识）
+        showReviewNotesModal(imageId, action, url, '口腔内图片标注');
+    } else {
+        // 通过操作，直接提交（可选备注）
+        if (confirm('确认要通过该口腔内图片标注吗？')) {
+            const notes = prompt('请输入审核备注（可选）：') || '';
+            postJSON(url, { action, notes }).then(data => {
+                alert(data.message || '已通过');
         location.reload();
-    }).catch(()=>alert('请求失败'));
+            }).catch(() => alert('请求失败'));
+        }
+    }
+}
+
+// 显示面部标注预览（模态框）
+function showFacialAnnotationPreview(imageSrc, imageId, patientId, photoType) {
+    var modal = document.getElementById('annotationPreviewModal');
+    var img = modal.querySelector('#previewImage');
+    var canvas = modal.querySelector('#previewCanvas');
+    var infoDiv = modal.querySelector('#annotationInfo');
+    
+    // 清空之前的内容
+    canvas.width = 0;
+    canvas.height = 0;
+    infoDiv.innerHTML = '加载中...';
+    
+    // 设置图片
+    img.src = imageSrc;
+    
+    var bsModal = new bootstrap.Modal(modal);
+    bsModal.show();
+    
+    // 等待模态框显示后再设置Canvas尺寸
+    modal.addEventListener('shown.bs.modal', function onShown() {
+        modal.removeEventListener('shown.bs.modal', onShown);
+        
+        if (img.complete) {
+            setupFacialPreviewCanvas();
+        } else {
+            img.onload = setupFacialPreviewCanvas;
+        }
+        
+        function setupFacialPreviewCanvas() {
+            setTimeout(function() {
+                var rect = img.getBoundingClientRect();
+                canvas.width = img.offsetWidth || img.clientWidth;
+                canvas.height = img.offsetHeight || img.clientHeight;
+                
+                // 加载面部标注数据
+                const url = '/annotation/patient/' + patientId + '/facial_annotations_unified';
+                
+                console.log('加载面部标注，URL:', url, 'imageId:', imageId, 'photoType:', photoType);
+                
+                fetch(url)
+                    .then(r => {
+                        if (!r.ok) {
+                            throw new Error('HTTP ' + r.status);
+                        }
+                        return r.json();
+                    })
+                    .then(data => {
+                        console.log('收到面部标注数据:', data);
+                        if (data.success) {
+                            let imageData = null;
+                            
+                            // 查找对应图片的标注数据
+                            console.log('完整数据:', JSON.stringify(data, null, 2));
+                            
+                            if (data.annotations_by_image) {
+                                // 新格式：按图片ID
+                                console.log('使用新格式，annotations_by_image keys:', Object.keys(data.annotations_by_image));
+                                // 尝试多种可能的key格式
+                                imageData = data.annotations_by_image[String(imageId)] || 
+                                           data.annotations_by_image[imageId] ||
+                                           data.annotations_by_image[parseInt(imageId)];
+                                console.log('尝试的key:', String(imageId), imageId, parseInt(imageId));
+                                console.log('找到的imageData:', imageData);
+                            }
+                            
+                            // 如果新格式没找到，尝试旧格式
+                            if (!imageData && data.annotations && photoType) {
+                                // 旧格式：按photo_type
+                                console.log('使用旧格式，photoType:', photoType, 'annotations keys:', Object.keys(data.annotations || {}));
+                                imageData = data.annotations[photoType];
+                                console.log('找到的imageData:', imageData);
+                            }
+                            
+                            // 如果还是没找到，尝试在所有数据中搜索
+                            if (!imageData) {
+                                console.log('尝试在所有数据中搜索imageId:', imageId);
+                                // 检查是否数据中包含了这个图片ID
+                                if (data.annotations_by_image) {
+                                    for (const key in data.annotations_by_image) {
+                                        console.log('检查key:', key, '类型:', typeof key, '匹配:', key == imageId || key == String(imageId));
+                                        if (key == imageId || key == String(imageId) || parseInt(key) == imageId) {
+                                            imageData = data.annotations_by_image[key];
+                                            console.log('在annotations_by_image中找到:', imageData);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            
+                            if (imageData) {
+                                // 绘制特征点
+                                drawFacialLandmarksOnCanvas(canvas, img, imageData);
+                                
+                                // 显示标注信息
+                                let html = '';
+                                if (data.notes) {
+                                    html += '<div class="mb-3"><strong>备注：</strong>' + escapeHtml(data.notes) + '</div>';
+                                }
+                                
+                                // 特征点
+                                const landmarks = imageData.landmark_points || [];
+                                if (landmarks.length > 0) {
+                                    html += '<div class="mb-3"><strong>特征点：</strong><br>';
+                                    landmarks.forEach(function(lm) {
+                                        html += '<span class="badge bg-secondary me-1 mb-1">' + escapeHtml(lm.name) + '</span>';
+                                    });
+                                    html += '</div>';
+                                }
+                                
+                                // 标注数据
+                                const annotationData = imageData.annotation_data || {};
+                                if (Object.keys(annotationData).length > 0) {
+                                    html += formatFacialAnnotationData(annotationData);
+                                } else if (landmarks.length === 0) {
+                                    html += '<div class="text-muted"><i class="bi bi-info-circle"></i> 暂无标注数据</div>';
+                                }
+                                
+                                infoDiv.innerHTML = html;
+                            } else {
+                                console.log('未找到对应图片的标注数据');
+                                let debugInfo = '<div class="text-muted"><i class="bi bi-info-circle"></i> 无标注数据</div>';
+                                if (data.annotations_by_image) {
+                                    debugInfo += '<div class="small text-muted mt-2">可用图片ID: ' + Object.keys(data.annotations_by_image).join(', ') + '</div>';
+                                }
+                                infoDiv.innerHTML = debugInfo;
+                            }
+                        } else {
+                            infoDiv.innerHTML = '<div class="text-muted"><i class="bi bi-info-circle"></i> 无标注数据</div>';
+                        }
+                    })
+                    .catch(err => {
+                        console.error('加载面部标注失败:', err);
+                        infoDiv.innerHTML = '<div class="text-danger"><i class="bi bi-exclamation-triangle"></i> 加载标注失败: ' + escapeHtml(err.message) + '</div>';
+                    });
+            }, 100);
+        }
+    });
+}
+
+// 在Canvas上绘制面部特征点
+function drawFacialLandmarksOnCanvas(canvas, img, imageData) {
+    canvas.width = img.offsetWidth || img.clientWidth;
+    canvas.height = img.offsetHeight || img.clientHeight;
+    
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    const landmarkPoints = imageData.landmark_points || [];
+    if (landmarkPoints.length === 0) return;
+    
+    const scaleX = canvas.width / img.naturalWidth;
+    const scaleY = canvas.height / img.naturalHeight;
+    
+    landmarkPoints.forEach(function(landmark) {
+        const x = landmark.x * img.naturalWidth * scaleX;
+        const y = landmark.y * img.naturalHeight * scaleY;
+        
+        // 绘制特征点
+        ctx.fillStyle = '#ff0000';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y, 6, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.stroke();
+        
+        // 绘制标签
+        ctx.font = 'bold 12px Arial';
+        ctx.fillStyle = '#000000';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        const textWidth = ctx.measureText(landmark.name).width;
+        const textX = x - textWidth / 2;
+        const textY = y - 15;
+        ctx.strokeText(landmark.name, textX, textY);
+        ctx.fillText(landmark.name, textX, textY);
+    });
+}
+
+// 注意：formatFacialAnnotationInfo 函数已被 displayFacialAnnotationsByImage 和 displayFacialAnnotationsByType 替代
+
+// 格式化面部标注数据
+function formatFacialAnnotationData(annotationData) {
+    if (!annotationData || Object.keys(annotationData).length === 0) {
+        return '<div class="text-muted">暂无标注数据</div>';
+    }
+    
+    // 字段名到中文标签的映射（与facial_annotation_unified.js中的表单定义保持一致）
+    const fieldLabels = {
+        // 正面照字段
+        'symmetry_status': '对称状态',
+        'asymmetric_parts': '不对称部位',
+        'difference_mm': '不对称差异程度(mm)',
+        'lip_shape': '唇形',
+        'lip_closure': '唇闭合状态',
+        'lip_coverage': '静态唇覆盖',
+        'exposure_mm': '暴露牙冠长度(mm)',
+        'labiomental_groove': '颏唇沟',
+        'tension_degree': '闭嘴紧张',
+        'mental_fossa': '颏窝',
+        'fossa_depth': '颏窝深度',
+        'notes': '备注',
+        
+        // 侧面照字段
+        'profile_type': '侧面型分类',
+        'dominant_factor': '侧面型主导因素',
+        'vertical_type': '垂直类型',
+        'middle_third': '中1/3（眉弓-鼻底）',
+        'lower_third': '下1/3（鼻底-颏底）',
+        
+        // 微笑照字段
+        'occlusal_plane': '颌平面状态',
+        'cant_direction': '偏斜方向',
+        'exposure_status': '露齿状态',
+        'gingival_exposure': '露龈情况',
+        'gingival_degree': '露龈程度',
+        'smile_line_type': '笑线类型',
+        'smile_symmetry': '笑线对称性',
+        'smile_cant': '偏斜方向',
+        'upper_midline': '上牙中线',
+        'upper_deviation': '上中线偏斜方向',
+        'upper_deviation_mm': '上中线偏斜距离(mm)',
+        'lower_midline': '下牙中线',
+        'lower_deviation': '下中线偏斜方向',
+        'lower_deviation_mm': '下中线偏斜距离(mm)',
+        'midline_coordination': '上下中线协调性',
+        'offset_mm': '错开距离(mm)',
+        'offset_direction': '错开方向'
+    };
+    
+    let html = '<div class="small">';
+    
+    // 处理嵌套结构
+    for (const key in annotationData) {
+        const value = annotationData[key];
+        if (value === null || value === undefined || value === '') continue;
+        
+        const label = fieldLabels[key] || key;
+        
+        if (typeof value === 'object' && !Array.isArray(value)) {
+            // 嵌套对象
+            html += '<div class="mb-2 border-bottom pb-2">';
+            html += '<strong class="text-primary">' + escapeHtml(label) + '</strong>';
+            html += '<div class="ms-3 mt-1">';
+            
+            for (const subKey in value) {
+                const subValue = value[subKey];
+                if (subValue === null || subValue === undefined || subValue === '') continue;
+                
+                if (typeof subValue === 'object' && !Array.isArray(subValue)) {
+                    // 更深层的嵌套
+                    html += '<div class="mb-1"><strong>' + escapeHtml(subLabel) + '：</strong></div>';
+                    html += '<div class="ms-3">';
+                    for (const subSubKey in subValue) {
+                        const subSubValue = subValue[subSubKey];
+                        if (subSubValue !== null && subSubValue !== undefined && subSubValue !== '') {
+                            const subSubLabel = fieldLabels[subSubKey] || subSubKey;
+                            html += '<div class="mb-1">' + escapeHtml(subSubLabel) + '：' + escapeHtml(String(subSubValue)) + '</div>';
+                        }
+                    }
+                    html += '</div>';
+                } else if (Array.isArray(subValue)) {
+                    html += '<div class="mb-1"><strong>' + escapeHtml(subLabel) + '：</strong> ' + escapeHtml(subValue.join('、')) + '</div>';
+                } else {
+                    html += '<div class="mb-1"><strong>' + escapeHtml(subLabel) + '：</strong> ' + escapeHtml(String(subValue)) + '</div>';
+                }
+            }
+            
+            html += '</div></div>';
+        } else if (Array.isArray(value)) {
+            html += '<div class="mb-2"><strong>' + escapeHtml(label) + '：</strong> ' + value.join('、') + '</div>';
+        } else {
+            html += '<div class="mb-2"><strong>' + escapeHtml(label) + '：</strong> ' + escapeHtml(String(value)) + '</div>';
+        }
+    }
+    
+    html += '</div>';
+    return html;
+}
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+// 递归格式化嵌套对象（处理深层嵌套结构）
+function formatNestedObject(obj, parentKey, subKey, depth) {
+    if (depth > 5) {  // 防止无限递归
+        return '<div class="text-muted small">嵌套层级过深</div>';
+    }
+    
+    let html = '';
+    const hasContent = Object.keys(obj).some(k => {
+        const v = obj[k];
+        return v !== null && v !== undefined && v !== '';
+    });
+    
+    if (!hasContent) {
+        return '';
+    }
+    
+    for (const key in obj) {
+        const value = obj[key];
+        if (value === null || value === undefined || value === '') {
+            continue;
+        }
+        
+        // 获取字段标签
+        const label = getSubSubFieldLabel(parentKey, subKey, key) || key;
+        
+        if (typeof value === 'object' && !Array.isArray(value)) {
+            // 更深层的嵌套对象
+            html += '<div class="mb-2" style="margin-left: ' + (depth * 15) + 'px;">';
+            html += '<strong class="text-secondary">' + escapeHtml(label) + '：</strong>';
+            html += '<div class="ms-2 mt-1">';
+            html += formatNestedObject(value, parentKey, subKey, depth + 1);
+            html += '</div>';
+            html += '</div>';
+        } else if (Array.isArray(value)) {
+            html += '<div class="mb-1"><strong>' + escapeHtml(label) + '：</strong> ' + escapeHtml(value.join('、')) + '</div>';
+        } else {
+            html += '<div class="mb-1"><strong>' + escapeHtml(label) + '：</strong> ' + escapeHtml(String(value)) + '</div>';
+        }
+    }
+    
+    return html;
+}
+
+// 显示病历标注预览（模态框）
+function showMedicalRecordPreview(patientId) {
+    var modal = document.getElementById('medicalRecordPreviewModal');
+    var imagesDiv = document.getElementById('medicalRecordImages');
+    var infoDiv = document.getElementById('medicalRecordInfo');
+    
+    // 清空之前的内容
+    imagesDiv.innerHTML = '加载中...';
+    infoDiv.innerHTML = '加载中...';
+    
+    var bsModal = new bootstrap.Modal(modal);
+    bsModal.show();
+    
+    // 直接加载病历数据
+    loadMedicalRecordData(patientId, imagesDiv, infoDiv);
+}
+
+// 加载病历标注数据
+function loadMedicalRecordData(patientId, imagesDiv, infoDiv) {
+    // 通过API获取病历数据
+    const url = '/annotation/api/patient/' + patientId + '/medical_record';
+    console.log('加载病历数据，URL:', url);
+    
+    fetch(url)
+        .then(r => {
+            if (!r.ok) {
+                throw new Error('HTTP ' + r.status);
+            }
+            return r.json();
+        })
+        .then(data => {
+            console.log('收到病历数据:', data);
+            if (data.success && data.record) {
+                const record = data.record;
+                
+                // 显示图片
+                let imagesHtml = '';
+                if (record.images && record.images.length > 0) {
+                    record.images.forEach(function(img) {
+                        imagesHtml += '<div style="max-width: 200px; cursor: pointer; margin: 5px;" onclick="showImageModal(\'' + img.image_path + '\')">';
+                        imagesHtml += '<img src="/static/' + img.image_path + '" class="img-fluid rounded border" alt="病历图片" style="max-width: 100%;">';
+                        imagesHtml += '</div>';
+                    });
+                } else if (record.image_path) {
+                    imagesHtml += '<div style="max-width: 200px; cursor: pointer; margin: 5px;" onclick="showImageModal(\'' + record.image_path + '\')">';
+                    imagesHtml += '<img src="/static/' + record.image_path + '" class="img-fluid rounded border" alt="病历图片" style="max-width: 100%;">';
+                    imagesHtml += '</div>';
+                } else {
+                    imagesHtml = '<div class="text-muted">无病历图片</div>';
+                }
+                imagesDiv.innerHTML = imagesHtml;
+                
+                // 显示标注内容
+                let infoHtml = formatMedicalRecordInfo(record);
+                infoDiv.innerHTML = infoHtml;
+            } else {
+                infoDiv.innerHTML = '<div class="text-muted"><i class="bi bi-info-circle"></i> 无病历数据</div>';
+                imagesDiv.innerHTML = '<div class="text-muted">无病历图片</div>';
+            }
+        })
+        .catch(err => {
+            console.error('加载病历数据失败:', err);
+            infoDiv.innerHTML = '<div class="text-danger"><i class="bi bi-exclamation-triangle"></i> 加载病历数据失败: ' + escapeHtml(err.message) + '</div>';
+            imagesDiv.innerHTML = '<div class="text-muted">无法加载图片</div>';
+        });
+}
+
+// 获取子字段的中文标签
+function getSubFieldLabel(parentKey, subKey) {
+    const subFieldLabels = {
+        'family_history': {
+            'malocclusion': '错𬌗畸形',
+            'genetic': '遗传性疾病'
+        },
+        'past_history': {
+            'allergy': '过敏史',
+            'systemic': '全身性疾病',
+            'infection': '感染性疾病',
+            'ent': '耳鼻喉疾病',
+            'trauma': '外伤史',
+            'surgery': '手术史',
+            'oral_history': '口腔病史',
+            'bad_habits': '不良习惯'
+        },
+        'present_illness': {
+            'initial_manifestation': '初发表现',
+            'progress': '病情进展',
+            'progress_detail': '进展详情',
+            'concomitant': '伴随症状',
+            'hygiene': '口腔卫生',
+            'treatment': '治疗情况',
+            'treatment_have': '是否有治疗',
+            'method': '治疗方法'
+        },
+        'auxiliary_examination': {
+            'ceph': '头颅侧位片',
+            'opg': '全口曲面断层片',
+            'cbct': 'CBCT',
+            'other': '其他检查'
+        },
+        'treatment_plan': {
+            'goal': '治疗目标/原则',
+            'appliance': '矫治器选择',
+            'extraction': '是否拔牙',
+            'auxiliary': '辅助治疗',
+            'duration': '治疗周期预估'
+        }
+    };
+    return subFieldLabels[parentKey] && subFieldLabels[parentKey][subKey] ? subFieldLabels[parentKey][subKey] : subKey;
+}
+
+// 获取子子字段的中文标签
+function getSubSubFieldLabel(parentKey, subKey, subSubKey) {
+    const subSubFieldLabels = {
+        'family_history': {
+            'malocclusion': {
+                'have': '是否有',
+                'relation': '关系',
+                'type': '类型'
+            },
+            'genetic': {
+                'have': '是否有',
+                'name': '疾病名称',
+                'mode': '遗传方式'
+            }
+        },
+        'past_history': {
+            'allergy': {
+                'have': '是否有',
+                'item': '过敏物',
+                'reaction': '反应'
+            },
+            'systemic': {
+                'have': '是否有',
+                'disease': '疾病名称',
+                'status': '状态'
+            },
+            'infection': {
+                'have': '是否有',
+                'disease': '疾病名称',
+                'status': '状态'
+            },
+            'ent': {
+                'have': '是否有',
+                'disease': '疾病名称',
+                'dx_time': '诊断时间',
+                'tx': '治疗方式',
+                'surgery_name': '手术名称',
+                'surgery_time': '手术时间',
+                'status': '状态',
+                'status_detail': '状态详情'
+            },
+            'trauma': {
+                'have': '是否有',
+                'detail': '详情'
+            },
+            'surgery': {
+                'have': '是否有',
+                'detail': '详情'
+            },
+            'oral_history': {
+                'caries': '龋齿',
+                'perio': '牙周病',
+                'extraction': '拔牙',
+                'prosthesis': '修复体',
+                'implant': '种植',
+                'other': '其他'
+            },
+            'bad_habits': {
+                'oral_breathe': '口呼吸',
+                'sucking': '吮吸',
+                'lips_cheek': '咬唇/颊',
+                'tongue': '舌习惯',
+                'chewing': '偏侧咀嚼',
+                'other': '其他'
+            }
+        },
+        'present_illness': {
+            'hygiene': {
+                'use_floss': '使用牙线',
+                'brush_freq': '刷牙频率',
+                'brush_method': '刷牙方法'
+            },
+            'treatment': {
+                'method': '治疗方法',
+                'duration': '治疗时长',
+                'effect': '效果'
+            }
+        },
+        'auxiliary_examination': {
+            'ceph': {
+                'date': '日期',
+                'note': '结果'
+            },
+            'opg': {
+                'date': '日期',
+                'root_resorption': '牙根吸收',
+                'root_resorption_teeth': '牙位',
+                'root_resorption_degree': '吸收程度',
+                'impacted': '埋伏牙',
+                'impacted_teeth': '埋伏牙位',
+                'bone_lesion': '颌骨病变',
+                'bone_lesion_detail': '具体',
+                'periodontal_bone': '牙周骨组织情况'
+            },
+            'cbct': 'CBCT',
+            'other': '其他检查'
+        },
+        'treatment_plan': {
+            'appliance': {
+                'type': '类型',
+                'mixed_detail': '混合矫治详情'
+            },
+            'extraction': {
+                'have': '是否拔牙',
+                'teeth': '拔牙牙位',
+                'reason': '拔牙原因'
+            },
+            'auxiliary': {
+                'have': '是否有',
+                'detail': '详情',
+                'start': '开始时间',
+                'end': '结束时间'
+            },
+            'duration': {
+                'months': '月数',
+                'start': '开始时间',
+                'end': '结束时间'
+            }
+        }
+    };
+    return subSubFieldLabels[parentKey] && subSubFieldLabels[parentKey][subKey] && subSubFieldLabels[parentKey][subKey][subSubKey] 
+        ? subSubFieldLabels[parentKey][subKey][subSubKey] 
+        : subSubKey;
+}
+
+// 字段名到中文标签的映射
+const MEDICAL_RECORD_FIELD_LABELS = {
+    // 基本信息
+    'hospital_name': '医院名称',
+    'internal_record_id': '院内病历号',
+    'doctor_name': '医生姓名',
+    'patient_name': '患者姓名',
+    'gender': '性别',
+    'age': '年龄',
+    'birth_date': '出生日期',
+    'ethnicity': '民族',
+    'occupation': '职业',
+    'phone': '联系电话',
+    'address': '家庭住址',
+    'visit_date': '就诊日期',
+    // 主诉
+    'chief_complaint': '主诉内容',
+    'disease_duration': '病程',
+    // 现病史
+    'present_illness': '现病史',
+    // 既往史
+    'past_history': '既往史',
+    // 家族史
+    'family_history': '家族史',
+    // 口腔一般情况
+    'oral_hygiene': '口腔卫生',
+    'periodontal': '牙周',
+    'dental_caries': '龋齿',
+    'retained_deciduous_teeth': '滞留乳牙',
+    'early_lost_teeth': '早失牙',
+    // 𬌗类型
+    'occlusion_type': '𬌗类型',
+    // 磨牙关系
+    'molar_relationship': '磨牙关系',
+    // 前牙覆𬌗
+    'anterior_overbite': '前牙覆𬌗',
+    'gingival_bite': '咬伤龈肉',
+    // 前牙覆盖
+    'anterior_overjet': '前牙覆盖',
+    'anterior_overjet_mm': '前牙覆盖(mm)',
+    // 前牙开𬌗
+    'anterior_open_bite': '前牙开𬌗',
+    'anterior_open_bite_mm': '前牙开𬌗(mm)',
+    // 牙列拥挤
+    'upper_crowding': '上牙弓拥挤',
+    'upper_crowding_mm': '上牙弓拥挤(mm)',
+    'lower_crowding': '下牙弓拥挤',
+    'lower_crowding_mm': '下牙弓拥挤(mm)',
+    // 牙弓特征
+    'arch_width': '牙弓宽度',
+    'occlusal_curve': '纵𬌗曲线',
+    // 错𬌗牙齿
+    'crossbite': '反𬌗',
+    'labial_buccal': '唇颊向',
+    'lingual_palatal': '舌腭向',
+    'infraposition': '低位',
+    'supraposition': '高位',
+    'mandibular_retrusion': '下颌后退',
+    'open_bite': '开𬌗',
+    'crowding': '拥挤',
+    'scissors_bite': '锁𬌗',
+    'rotation': '扭转',
+    'inversion': '内翻',
+    'eversion': '外翻',
+    'supernumerary_teeth': '多生牙',
+    'congenital_missing': '先天缺失',
+    'hypoplasia': '发育不良',
+    // 中线
+    'upper_midline': '上中线',
+    'upper_midline_mm': '上中线(mm)',
+    'lower_midline': '下中线',
+    'lower_midline_mm': '下中线(mm)',
+    // 其他
+    'other_notes': '其他备注',
+    // 颌体
+    'maxilla': '上颌',
+    'mandible': '下颌',
+    // 齿槽座
+    'upper_alveolar': '上齿槽座',
+    'lower_alveolar': '下齿槽座',
+    // 面部
+    'facial_symmetry': '面部对称性',
+    'facial_symmetry_mm': '面部对称性(mm)',
+    'middle_third': '面中1/3',
+    'lower_third': '面下1/3',
+    'nasolabial_fold': '颊唇沟',
+    'lip_incompetence': '开唇露齿',
+    'buccal_fossa': '颊窝',
+    'joint_examination': '关节检查',
+    // 新增字段标签
+    'dental_calculus': '牙石',
+    'soft_plaque': '软垢',
+    'gingival_color': '牙龈颜色',
+    'gingival_shape': '牙龈形态',
+    'gingival_texture': '牙龈质地',
+    'gingival_bleeding': '牙龈出血',
+    'gingival_pus': '牙龈溢脓',
+    'tooth_mobility': '牙齿松动',
+    'dentition_type': '牙列类型',
+    'dentition_completeness': '牙列完整性',
+    'unerupted_teeth': '未萌牙位',
+    'missing_teeth': '缺失牙位',
+    'decayed_teeth': '龋坏牙位',
+    'upper_arrangement': '上颌排列',
+    'upper_spacing_mm': '上牙弓间隙(mm)',
+    'lower_arrangement': '下颌排列',
+    'lower_spacing_mm': '下牙弓间隙(mm)',
+    'molar_relationship_left': '磨牙关系（左侧）',
+    'molar_relationship_right': '磨牙关系（右侧）',
+    'canine_relationship_left': '尖牙关系（左侧）',
+    'canine_relationship_right': '尖牙关系（右侧）',
+    'occlusal_curve_depth': '纵𬌗曲线深度',
+    'anterior_overjet_type': '前牙覆盖类型',
+    'occlusal_curve_depth_arch': '纵𬌗曲线深度（牙弓）',
+    'reverse_scissors_bite': '反锁𬌗',
+    'transposition': '易位或异位',
+    'keratinized_gum': '角化龈',
+    'eo_frontal': '正面观',
+    'eo_profile': '侧面观',
+    'eo_lip': '唇形',
+    'eo_mentolabial': '颏唇沟',
+    'eo_mentolabial_fossa': '颏窝',
+    'eo_lip_teeth_static': '静态唇齿关系',
+    'eo_lip_teeth_static_mm': '静态暴露牙冠长度(mm)',
+    'eo_lip_teeth_dynamic': '动态唇齿关系',
+    'eo_lip_teeth_dynamic_mm': '动态暴露牙龈高度(mm)',
+    'tmj_tenderness': '关节区触诊',
+    'tmj_tenderness_site': '压痛部位',
+    'tmj_tenderness_degree': '压痛程度',
+    'tmj_mouth_open': '开口度',
+    'tmj_mouth_type': '开口型',
+    'tmj_mouth_side': '偏斜方向',
+    'tmj_mouth_distance': '偏斜距离(mm)',
+    'tmj_click': '关节弹响',
+    'tmj_click_site': '弹响部位',
+    'tmj_click_phase': '弹响时相',
+    // 辅助检查、诊断、治疗计划
+    'auxiliary_examination': '辅助检查',
+    'primary_diagnosis': '主要诊断',
+    'secondary_diagnosis': '次要诊断',
+    'treatment_plan': '治疗计划'
+};
+
+// 格式化病历标注信息（与 patient_detail.html 完全一致，只显示有值的字段，不显示基本信息）
+function formatMedicalRecordInfo(record) {
+    let html = '<div class="small">';
+    
+    // 标注信息
+    if (record.annotator) {
+        html += '<div class="mb-2"><strong>标注人：</strong>' + escapeHtml(record.annotator.username) + '</div>';
+    }
+    if (record.updated_at) {
+        html += '<div class="mb-3"><strong>标注时间：</strong>' + escapeHtml(record.updated_at) + '</div>';
+    }
+    
+    html += '<div style="max-height: 500px; overflow-y: auto;">';
+    html += '<table class="table table-sm table-bordered">';
+    html += '<tbody>';
+    
+    // 一、基本信息（不显示，按用户要求）
+    
+    // 二、主诉
+    if (record.chief_complaint) {
+        html += '<tr class="table-info"><td colspan="2" class="fw-bold">二、主诉</td></tr>';
+        html += '<tr><td class="fw-bold bg-light">主诉</td><td>' + escapeHtml(record.chief_complaint) + '</td></tr>';
+        if (record.disease_duration) {
+            html += '<tr><td class="fw-bold bg-light">病程</td><td>' + escapeHtml(record.disease_duration) + '</td></tr>';
+        }
+    }
+    
+    // 三、现病史
+    const present_illness = record.present_illness || {};
+    if (Object.keys(present_illness).length > 0) {
+        html += '<tr class="table-info"><td colspan="2" class="fw-bold">三、现病史</td></tr>';
+        if (present_illness.onset_time) {
+            html += '<tr><td class="fw-bold bg-light">主诉症状出现时间</td><td>' + escapeHtml(present_illness.onset_time) + '</td></tr>';
+        }
+        if (present_illness.initial_manifestation) {
+            html += '<tr><td class="fw-bold bg-light">初始表现</td><td>' + escapeHtml(present_illness.initial_manifestation) + '</td></tr>';
+        }
+        if (present_illness.progress) {
+            let progressText = escapeHtml(present_illness.progress);
+            if (present_illness.progress_detail) {
+                progressText += '：' + escapeHtml(present_illness.progress_detail);
+            }
+            html += '<tr><td class="fw-bold bg-light">症状发展变化</td><td>' + progressText + '</td></tr>';
+        }
+        if (present_illness.treatment_have === '有' || present_illness.treatment) {
+            let treatmentText = '有';
+            if (present_illness.treatment) {
+                if (present_illness.treatment.time) {
+                    treatmentText += '（治疗时间：' + escapeHtml(present_illness.treatment.time) + '）';
+                }
+                if (present_illness.treatment.method) {
+                    treatmentText += '，治疗方式：' + escapeHtml(present_illness.treatment.method);
+                }
+                if (present_illness.treatment.effect) {
+                    treatmentText += '，治疗效果：' + escapeHtml(present_illness.treatment.effect);
+                }
+            }
+            html += '<tr><td class="fw-bold bg-light">既往相关治疗史</td><td>' + treatmentText + '</td></tr>';
+        }
+        if (present_illness.concomitant && present_illness.concomitant.have === '有') {
+            let concomitantText = '有';
+            if (present_illness.concomitant.detail) {
+                concomitantText += '：' + escapeHtml(present_illness.concomitant.detail);
+            }
+            html += '<tr><td class="fw-bold bg-light">伴随症状</td><td>' + concomitantText + '</td></tr>';
+        }
+        if (present_illness.hygiene) {
+            let hygieneText = '刷牙频率：' + (present_illness.hygiene.brush_freq || '-') + '次/日，';
+            hygieneText += '刷牙方式：' + (present_illness.hygiene.brush_method || '-') + '，';
+            hygieneText += '是否使用牙线/冲牙器：' + (present_illness.hygiene.use_floss || '-');
+            html += '<tr><td class="fw-bold bg-light">口腔卫生习惯</td><td>' + escapeHtml(hygieneText) + '</td></tr>';
+        }
+    }
+    
+    // 四、既往史
+    const past_history = record.past_history || {};
+    if (Object.keys(past_history).length > 0) {
+        html += '<tr class="table-info"><td colspan="2" class="fw-bold">四、既往史</td></tr>';
+        
+        if (past_history.systemic) {
+            let systemicText = past_history.systemic.have || '-';
+            if (past_history.systemic.have === '有') {
+                if (past_history.systemic.detail) {
+                    systemicText += '，具体：' + escapeHtml(past_history.systemic.detail);
+                }
+                if (past_history.systemic.treatment) {
+                    systemicText += '，目前治疗情况：' + escapeHtml(past_history.systemic.treatment);
+                }
+            }
+            html += '<tr><td class="fw-bold bg-light">系统性疾病</td><td>' + escapeHtml(systemicText) + '</td></tr>';
+        }
+        
+        if (past_history.allergy) {
+            let allergyText = past_history.allergy.have || '-';
+            if (past_history.allergy.have === '有') {
+                if (past_history.allergy.allergen) {
+                    allergyText += '，过敏原：' + escapeHtml(past_history.allergy.allergen);
+                }
+                if (past_history.allergy.reaction) {
+                    allergyText += '，过敏反应：' + escapeHtml(past_history.allergy.reaction);
+                }
+            }
+            html += '<tr><td class="fw-bold bg-light">过敏史</td><td>' + escapeHtml(allergyText) + '</td></tr>';
+        }
+        
+        if (past_history.infection) {
+            let infectionText = past_history.infection.have || '-';
+            if (past_history.infection.have === '有' && past_history.infection.detail) {
+                infectionText += '，具体：' + escapeHtml(past_history.infection.detail);
+            }
+            html += '<tr><td class="fw-bold bg-light">传染病史</td><td>' + escapeHtml(infectionText) + '</td></tr>';
+        }
+        
+        if (past_history.surgery) {
+            let surgeryText = past_history.surgery.have || '-';
+            if (past_history.surgery.have === '有') {
+                if (past_history.surgery.name) {
+                    surgeryText += '，手术名称：' + escapeHtml(past_history.surgery.name);
+                }
+                if (past_history.surgery.time) {
+                    surgeryText += '，手术时间：' + escapeHtml(past_history.surgery.time);
+                }
+                if (past_history.surgery.recovery) {
+                    surgeryText += '，恢复情况：' + escapeHtml(past_history.surgery.recovery);
+                }
+            }
+            html += '<tr><td class="fw-bold bg-light">手术史</td><td>' + escapeHtml(surgeryText) + '</td></tr>';
+        }
+        
+        if (past_history.trauma) {
+            let traumaText = past_history.trauma.have || '-';
+            if (past_history.trauma.have === '有') {
+                if (past_history.trauma.site) {
+                    traumaText += '，外伤部位：' + escapeHtml(past_history.trauma.site);
+                }
+                if (past_history.trauma.time) {
+                    traumaText += '，外伤时间：' + escapeHtml(past_history.trauma.time);
+                }
+                if (past_history.trauma.recovery) {
+                    traumaText += '，恢复情况：' + escapeHtml(past_history.trauma.recovery);
+                }
+            }
+            html += '<tr><td class="fw-bold bg-light">外伤史</td><td>' + escapeHtml(traumaText) + '</td></tr>';
+        }
+        
+        if (past_history.ent) {
+            let entText = past_history.ent.have || '-';
+            if (past_history.ent.have === '有') {
+                if (past_history.ent.disease) {
+                    entText += '，具体疾病：' + escapeHtml(past_history.ent.disease);
+                }
+                if (past_history.ent.dx_time) {
+                    entText += '，诊断时间：' + escapeHtml(past_history.ent.dx_time);
+                }
+                if (past_history.ent.tx) {
+                    entText += '，治疗方式：' + escapeHtml(past_history.ent.tx);
+                }
+                if (past_history.ent.status) {
+                    entText += '，目前状况：' + escapeHtml(past_history.ent.status);
+                }
+            }
+            html += '<tr><td class="fw-bold bg-light">耳鼻咽喉疾病史</td><td>' + escapeHtml(entText) + '</td></tr>';
+        }
+        
+        if (past_history.oral_history) {
+            let oralHistoryText = '';
+            const oh = past_history.oral_history;
+            if (oh.caries && oh.caries.have === '有') {
+                oralHistoryText += '龋齿治疗史：' + (oh.caries.teeth || '-');
+                if (oh.caries.method) {
+                    oralHistoryText += '，治疗方式：' + escapeHtml(oh.caries.method);
+                }
+                if (oh.caries.time) {
+                    oralHistoryText += '，治疗时间：' + escapeHtml(oh.caries.time);
+                }
+                oralHistoryText += '；';
+            }
+            if (oh.perio && oh.perio.have === '有') {
+                oralHistoryText += '牙周病史：' + (oh.perio.dx || '-');
+                if (oh.perio.tx) {
+                    oralHistoryText += '，治疗方式：' + escapeHtml(oh.perio.tx);
+                }
+                if (oh.perio.time) {
+                    oralHistoryText += '，治疗时间：' + escapeHtml(oh.perio.time);
+                }
+                oralHistoryText += '；';
+            }
+            if (oh.extraction && oh.extraction.have === '有') {
+                oralHistoryText += '牙齿拔除史：' + (oh.extraction.teeth || '-');
+                if (oh.extraction.reason) {
+                    oralHistoryText += '，拔除原因：' + escapeHtml(oh.extraction.reason);
+                }
+                if (oh.extraction.time) {
+                    oralHistoryText += '，拔除时间：' + escapeHtml(oh.extraction.time);
+                }
+                oralHistoryText += '；';
+            }
+            if (oh.prosthesis && oh.prosthesis.have === '有') {
+                oralHistoryText += '修复治疗史：' + (oh.prosthesis.teeth || '-');
+                if (oh.prosthesis.type) {
+                    oralHistoryText += '，修复体类型：' + escapeHtml(oh.prosthesis.type);
+                }
+                if (oh.prosthesis.time) {
+                    oralHistoryText += '，时间：' + escapeHtml(oh.prosthesis.time);
+                }
+                oralHistoryText += '；';
+            }
+            if (oh.implant && oh.implant.have === '有') {
+                oralHistoryText += '种植治疗史：' + (oh.implant.teeth || '-');
+                if (oh.implant.time) {
+                    oralHistoryText += '，时间：' + escapeHtml(oh.implant.time);
+                }
+                oralHistoryText += '；';
+            }
+            if (oh.other && oh.other.have === '有') {
+                oralHistoryText += '其他口腔治疗史：' + (oh.other.detail || '-') + '；';
+            }
+            if (oralHistoryText) {
+                html += '<tr><td class="fw-bold bg-light">口腔既往史</td><td>' + escapeHtml(oralHistoryText) + '</td></tr>';
+            }
+        }
+        
+        if (past_history.bad_habits) {
+            let badHabitsText = '';
+            const bh = past_history.bad_habits;
+            if (bh.oral_breathe && bh.oral_breathe.have === '有') {
+                badHabitsText += '口呼吸：' + (bh.oral_breathe.freq || '-') + '；';
+            }
+            if (bh.sucking && bh.sucking.have === '有') {
+                badHabitsText += '吮指/吮物：' + (bh.sucking.item || '-') + '；';
+            }
+            if (bh.lips_cheek && bh.lips_cheek.have === '有') {
+                badHabitsText += '咬唇/咬颊：' + (bh.lips_cheek.type || '-') + '；';
+            }
+            if (bh.tongue && bh.tongue.have === '有') {
+                badHabitsText += '吐舌：' + (bh.tongue.site || '-') + '；';
+            }
+            if (bh.chewing && bh.chewing.have === '有') {
+                badHabitsText += '偏侧咀嚼：' + (bh.chewing.side || '-') + '；';
+            }
+            if (bh.other && bh.other.have === '有') {
+                badHabitsText += '其他：' + (bh.other.detail || '-') + '；';
+            }
+            if (badHabitsText) {
+                html += '<tr><td class="fw-bold bg-light">不良习惯史</td><td>' + escapeHtml(badHabitsText) + '</td></tr>';
+            }
+        }
+    }
+    
+    // 五、家族史
+    const family_history = record.family_history || {};
+    if (Object.keys(family_history).length > 0) {
+        html += '<tr class="table-info"><td colspan="2" class="fw-bold">五、家族史</td></tr>';
+        if (family_history.malocclusion) {
+            let malocclusionText = family_history.malocclusion.have || '-';
+            if (family_history.malocclusion.have === '有') {
+                if (family_history.malocclusion.relation) {
+                    malocclusionText += '，患者关系：' + escapeHtml(family_history.malocclusion.relation);
+                }
+                if (family_history.malocclusion.type) {
+                    malocclusionText += '，畸形类型：' + escapeHtml(family_history.malocclusion.type);
+                }
+            }
+            html += '<tr><td class="fw-bold bg-light">错颌畸形史</td><td>' + escapeHtml(malocclusionText) + '</td></tr>';
+        }
+        if (family_history.genetic) {
+            let geneticText = family_history.genetic.have || '-';
+            if (family_history.genetic.have === '有') {
+                if (family_history.genetic.name) {
+                    geneticText += '，疾病名称：' + escapeHtml(family_history.genetic.name);
+                }
+                if (family_history.genetic.mode) {
+                    geneticText += '，遗传方式：' + escapeHtml(family_history.genetic.mode);
+                }
+            }
+            html += '<tr><td class="fw-bold bg-light">遗传性疾病史</td><td>' + escapeHtml(geneticText) + '</td></tr>';
+        }
+    }
+    
+    // 六、临床检查 - 口腔内检查
+    html += '<tr class="table-info"><td colspan="2" class="fw-bold">六、临床检查 - 口腔内检查</td></tr>';
+    
+    if (record.oral_hygiene) {
+        html += '<tr><td class="fw-bold bg-light">口腔卫生</td><td>' + escapeHtml(record.oral_hygiene) + '</td></tr>';
+    }
+    
+    const periodontal_condition = record.periodontal_condition || {};
+    if (Object.keys(periodontal_condition).length > 0) {
+        if (periodontal_condition.oral_hygiene) {
+            html += '<tr><td class="fw-bold bg-light">口腔卫生</td><td>' + escapeHtml(periodontal_condition.oral_hygiene) + '</td></tr>';
+        }
+        if (periodontal_condition.dental_calculus) {
+            html += '<tr><td class="fw-bold bg-light">牙石</td><td>' + escapeHtml(periodontal_condition.dental_calculus) + '</td></tr>';
+        }
+        if (periodontal_condition.soft_plaque) {
+            html += '<tr><td class="fw-bold bg-light">软垢</td><td>' + escapeHtml(periodontal_condition.soft_plaque) + '</td></tr>';
+        }
+        if (periodontal_condition.gingival_color) {
+            let colorText = escapeHtml(periodontal_condition.gingival_color);
+            if (periodontal_condition.gingival_color_teeth) {
+                colorText += '（异常牙位：' + escapeHtml(periodontal_condition.gingival_color_teeth) + '）';
+            }
+            html += '<tr><td class="fw-bold bg-light">牙龈颜色</td><td>' + colorText + '</td></tr>';
+        }
+        if (periodontal_condition.gingival_shape) {
+            let shapeText = escapeHtml(periodontal_condition.gingival_shape);
+            if (periodontal_condition.gingival_shape === '萎缩') {
+                if (periodontal_condition.gingival_shape_teeth) {
+                    shapeText += '（萎缩牙位：' + escapeHtml(periodontal_condition.gingival_shape_teeth) + '）';
+                }
+                if (periodontal_condition.gingival_shape_exposure) {
+                    shapeText += '，根面暴露：' + escapeHtml(periodontal_condition.gingival_shape_exposure);
+                }
+            }
+            html += '<tr><td class="fw-bold bg-light">牙龈形态</td><td>' + shapeText + '</td></tr>';
+        }
+        if (periodontal_condition.gingival_texture) {
+            let textureText = escapeHtml(periodontal_condition.gingival_texture);
+            if (periodontal_condition.gingival_texture_teeth) {
+                textureText += '（异常牙位：' + escapeHtml(periodontal_condition.gingival_texture_teeth) + '）';
+            }
+            html += '<tr><td class="fw-bold bg-light">牙龈质地</td><td>' + textureText + '</td></tr>';
+        }
+        if (periodontal_condition.gingival_bleeding) {
+            let bleedingText = escapeHtml(periodontal_condition.gingival_bleeding);
+            if (periodontal_condition.gingival_bleeding !== '无出血') {
+                if (periodontal_condition.gingival_bleeding_teeth) {
+                    bleedingText += '（出血牙位：' + escapeHtml(periodontal_condition.gingival_bleeding_teeth) + '）';
+                }
+                if (periodontal_condition.gingival_bleeding_index) {
+                    bleedingText += '，BI/SBI指数：' + escapeHtml(periodontal_condition.gingival_bleeding_index);
+                }
+            }
+            html += '<tr><td class="fw-bold bg-light">出血情况</td><td>' + bleedingText + '</td></tr>';
+        }
+        if (periodontal_condition.gingival_pus) {
+            let pusText = escapeHtml(periodontal_condition.gingival_pus);
+            if (periodontal_condition.gingival_pus === '有') {
+                if (periodontal_condition.gingival_pus_teeth) {
+                    pusText += '（溢脓牙位：' + escapeHtml(periodontal_condition.gingival_pus_teeth) + '）';
+                }
+                if (periodontal_condition.gingival_pus_nature) {
+                    pusText += '，脓液性质：' + escapeHtml(periodontal_condition.gingival_pus_nature);
+                }
+            }
+            html += '<tr><td class="fw-bold bg-light">溢脓</td><td>' + pusText + '</td></tr>';
+        }
+        if (periodontal_condition.tooth_mobility) {
+            html += '<tr><td class="fw-bold bg-light">牙齿松动</td><td>' + escapeHtml(periodontal_condition.tooth_mobility) + '</td></tr>';
+        }
+    }
+    
+    if (record.dentition_type) {
+        html += '<tr><td class="fw-bold bg-light">牙列类型</td><td>' + escapeHtml(record.dentition_type) + '</td></tr>';
+    }
+    if (record.dentition_completeness) {
+        html += '<tr><td class="fw-bold bg-light">牙列完整性</td><td>' + escapeHtml(record.dentition_completeness) + '</td></tr>';
+    }
+    if (record.decayed_teeth) {
+        html += '<tr><td class="fw-bold bg-light">龋坏牙位</td><td>' + escapeHtml(record.decayed_teeth) + '</td></tr>';
+    }
+    if (record.upper_arrangement || record.lower_arrangement) {
+        let arrangementText = '';
+        if (record.upper_arrangement) {
+            arrangementText += '上颌：' + escapeHtml(record.upper_arrangement);
+            if (record.upper_arrangement === '拥挤' && record.upper_crowding_mm) {
+                arrangementText += '（拥挤总量：' + escapeHtml(record.upper_crowding_mm) + 'mm）';
+            }
+            if (record.upper_arrangement === '间隙' && record.upper_spacing_mm) {
+                arrangementText += '（间隙总量：' + escapeHtml(record.upper_spacing_mm) + 'mm）';
+            }
+        } else {
+            arrangementText += '上颌：-';
+        }
+        arrangementText += '；';
+        if (record.lower_arrangement) {
+            arrangementText += '下颌：' + escapeHtml(record.lower_arrangement);
+            if (record.lower_arrangement === '拥挤' && record.lower_crowding_mm) {
+                arrangementText += '（拥挤总量：' + escapeHtml(record.lower_crowding_mm) + 'mm）';
+            }
+            if (record.lower_arrangement === '间隙' && record.lower_spacing_mm) {
+                arrangementText += '（间隙总量：' + escapeHtml(record.lower_spacing_mm) + 'mm）';
+            }
+        } else {
+            arrangementText += '下颌：-';
+        }
+        html += '<tr><td class="fw-bold bg-light">牙齿排列</td><td>' + arrangementText + '</td></tr>';
+    }
+    if (record.molar_relationship_left || record.molar_relationship_right) {
+        let molarText = '左侧：' + (record.molar_relationship_left || '-') + '；右侧：' + (record.molar_relationship_right || '-');
+        html += '<tr><td class="fw-bold bg-light">磨牙关系</td><td>' + escapeHtml(molarText) + '</td></tr>';
+    }
+    if (record.canine_relationship_left || record.canine_relationship_right) {
+        let canineText = '左侧：' + (record.canine_relationship_left || '-') + '；右侧：' + (record.canine_relationship_right || '-');
+        html += '<tr><td class="fw-bold bg-light">尖牙关系</td><td>' + escapeHtml(canineText) + '</td></tr>';
+    }
+    if (record.occlusal_curve_depth) {
+        html += '<tr><td class="fw-bold bg-light">纵𬌗曲线</td><td>深度：' + escapeHtml(record.occlusal_curve_depth) + 'mm</td></tr>';
+    }
+    if (record.anterior_overbite) {
+        let overbiteText = escapeHtml(record.anterior_overbite);
+        if (record.gingival_bite) {
+            overbiteText += '，咬伤龈肉：' + escapeHtml(record.gingival_bite);
+        }
+        html += '<tr><td class="fw-bold bg-light">前牙覆𬌗</td><td>' + overbiteText + '</td></tr>';
+    }
+    if (record.anterior_overjet_type) {
+        let overjetText = escapeHtml(record.anterior_overjet_type);
+        if (record.anterior_overjet_type === '深覆盖' && record.anterior_overjet_mm) {
+            overjetText += '（' + escapeHtml(record.anterior_overjet_mm) + 'mm）';
+        }
+        html += '<tr><td class="fw-bold bg-light">前牙覆盖</td><td>' + overjetText + '</td></tr>';
+    }
+    if (record.upper_arch_width || record.lower_arch_width) {
+        let archText = '上牙弓：' + (record.upper_arch_width || '-') + '；下牙弓：' + (record.lower_arch_width || '-');
+        html += '<tr><td class="fw-bold bg-light">牙弓宽度</td><td>' + escapeHtml(archText) + '</td></tr>';
+    }
+    if (record.crossbite) {
+        html += '<tr><td class="fw-bold bg-light">反𬌗</td><td>' + escapeHtml(record.crossbite) + '</td></tr>';
+    }
+    if (record.upper_midline || record.lower_midline) {
+        let midlineText = '上中线：' + (record.upper_midline || '-');
+        if (record.upper_midline_mm) {
+            midlineText += '（' + escapeHtml(record.upper_midline_mm) + 'mm）';
+        }
+        midlineText += '；下中线：' + (record.lower_midline || '-');
+        if (record.lower_midline_mm) {
+            midlineText += '（' + escapeHtml(record.lower_midline_mm) + 'mm）';
+        }
+        html += '<tr><td class="fw-bold bg-light">中线</td><td>' + escapeHtml(midlineText) + '</td></tr>';
+    }
+    if (record.keratinized_gum) {
+        html += '<tr><td class="fw-bold bg-light">角化龈</td><td>' + escapeHtml(record.keratinized_gum) + '</td></tr>';
+    }
+    
+    // 七、临床检查 - 口腔外检查
+    const facial_examination = record.facial_examination || {};
+    if (Object.keys(facial_examination).length > 0) {
+        html += '<tr class="table-info"><td colspan="2" class="fw-bold">七、临床检查 - 口腔外检查</td></tr>';
+        
+        if (facial_examination.frontal) {
+            let frontalText = facial_examination.frontal.symmetry || '-';
+            if (facial_examination.frontal.detail) {
+                frontalText += '（' + escapeHtml(facial_examination.frontal.detail) + '）';
+            }
+            html += '<tr><td class="fw-bold bg-light">正面观</td><td>' + escapeHtml(frontalText) + '</td></tr>';
+        }
+        
+        if (facial_examination.proportion) {
+            let proportionText = '中1/3：' + (facial_examination.proportion.middle_third || '-') + '；下1/3：' + (facial_examination.proportion.lower_third || '-');
+            html += '<tr><td class="fw-bold bg-light">面部比例</td><td>' + escapeHtml(proportionText) + '</td></tr>';
+        }
+        
+        if (facial_examination.profile) {
+            html += '<tr><td class="fw-bold bg-light">侧面观</td><td>' + escapeHtml(facial_examination.profile) + '</td></tr>';
+        }
+        
+        if (facial_examination.lip) {
+            let lipText = facial_examination.lip.shape || '-';
+            if (facial_examination.lip.mm) {
+                lipText += '（' + escapeHtml(facial_examination.lip.mm) + 'mm）';
+            }
+            html += '<tr><td class="fw-bold bg-light">唇形</td><td>' + escapeHtml(lipText) + '</td></tr>';
+        }
+        
+        if (facial_examination.mentolabial) {
+            let mentolabialText = '颏唇沟：' + (facial_examination.mentolabial.fold || '-') + '；颏窝：' + (facial_examination.mentolabial.fossa || '-');
+            html += '<tr><td class="fw-bold bg-light">颏唇沟/颏窝</td><td>' + escapeHtml(mentolabialText) + '</td></tr>';
+        }
+        
+        if (facial_examination.lip_teeth) {
+            let lipTeethText = '静态：' + (facial_examination.lip_teeth.static || '-');
+            if (facial_examination.lip_teeth.static_mm) {
+                lipTeethText += '（' + escapeHtml(facial_examination.lip_teeth.static_mm) + 'mm）';
+            }
+            lipTeethText += '；动态：' + (facial_examination.lip_teeth.dynamic || '-');
+            if (facial_examination.lip_teeth.dynamic_mm) {
+                lipTeethText += '（' + escapeHtml(facial_examination.lip_teeth.dynamic_mm) + 'mm）';
+            }
+            html += '<tr><td class="fw-bold bg-light">唇齿关系</td><td>' + escapeHtml(lipTeethText) + '</td></tr>';
+        }
+        
+        if (facial_examination.tmj) {
+            let tmjText = '';
+            if (facial_examination.tmj.tenderness) {
+                tmjText += '关节区触诊：' + (facial_examination.tmj.tenderness.have || '-');
+                if (facial_examination.tmj.tenderness.have === '有压痛') {
+                    if (facial_examination.tmj.tenderness.site) {
+                        tmjText += '（' + escapeHtml(facial_examination.tmj.tenderness.site) + '）';
+                    }
+                    if (facial_examination.tmj.tenderness.degree) {
+                        tmjText += '，' + escapeHtml(facial_examination.tmj.tenderness.degree);
+                    }
+                }
+                tmjText += '；';
+            }
+            if (facial_examination.tmj.mouth_open) {
+                tmjText += '开口度：' + escapeHtml(facial_examination.tmj.mouth_open) + 'mm；';
+            }
+            if (facial_examination.tmj.mouth_type) {
+                tmjText += '开口型：' + escapeHtml(facial_examination.tmj.mouth_type);
+                if (facial_examination.tmj.mouth_type === '偏斜') {
+                    if (facial_examination.tmj.mouth_side) {
+                        tmjText += '（' + escapeHtml(facial_examination.tmj.mouth_side) + '）';
+                    }
+                    if (facial_examination.tmj.mouth_distance) {
+                        tmjText += '，' + escapeHtml(facial_examination.tmj.mouth_distance) + 'mm';
+                    }
+                }
+                tmjText += '；';
+            }
+            if (facial_examination.tmj.click) {
+                tmjText += '关节弹响：' + (facial_examination.tmj.click.have || '-');
+                if (facial_examination.tmj.click.have === '有') {
+                    if (facial_examination.tmj.click.side) {
+                        tmjText += '（' + escapeHtml(facial_examination.tmj.click.side) + '）';
+                    }
+                    if (facial_examination.tmj.click.time) {
+                        tmjText += '，' + escapeHtml(facial_examination.tmj.click.time);
+                    }
+                    if (facial_examination.tmj.click.nature) {
+                        tmjText += '，' + escapeHtml(facial_examination.tmj.click.nature);
+                    }
+                }
+            }
+            if (tmjText) {
+                html += '<tr><td class="fw-bold bg-light">颞下颌关节检查</td><td>' + escapeHtml(tmjText) + '</td></tr>';
+            }
+        }
+    }
+    
+    // 八、辅助检查
+    const auxiliary_examination = record.auxiliary_examination || {};
+    if (Object.keys(auxiliary_examination).length > 0) {
+        html += '<tr class="table-info"><td colspan="2" class="fw-bold">八、辅助检查</td></tr>';
+        
+        if (auxiliary_examination.ceph) {
+            let cephText = '';
+            if (auxiliary_examination.ceph.date) {
+                cephText += escapeHtml(auxiliary_examination.ceph.date);
+            }
+            cephText += '（接系统）';
+            html += '<tr><td class="fw-bold bg-light">头颅侧位片</td><td>' + cephText + '</td></tr>';
+        }
+        
+        if (auxiliary_examination.opg) {
+            let opgText = '';
+            if (auxiliary_examination.opg.date) {
+                opgText += '日期：' + escapeHtml(auxiliary_examination.opg.date) + '；';
+            }
+            if (auxiliary_examination.opg.root_resorption) {
+                opgText += '有无牙根吸收：' + (auxiliary_examination.opg.root_resorption.have || '-');
+                if (auxiliary_examination.opg.root_resorption.have === '有') {
+                    if (auxiliary_examination.opg.root_resorption.teeth) {
+                        opgText += '（牙位：' + escapeHtml(auxiliary_examination.opg.root_resorption.teeth) + '）';
+                    }
+                    if (auxiliary_examination.opg.root_resorption.degree) {
+                        opgText += '，吸收程度：' + escapeHtml(auxiliary_examination.opg.root_resorption.degree);
+                    }
+                }
+                opgText += '；';
+            }
+            if (auxiliary_examination.opg.impacted) {
+                opgText += '有无埋伏牙：' + (auxiliary_examination.opg.impacted.have || '-');
+                if (auxiliary_examination.opg.impacted.have === '有' && auxiliary_examination.opg.impacted.teeth) {
+                    opgText += '（埋伏牙位：' + escapeHtml(auxiliary_examination.opg.impacted.teeth) + '）';
+                }
+                opgText += '；';
+            }
+            if (auxiliary_examination.opg.bone_lesion) {
+                opgText += '有无颌骨病变：' + (auxiliary_examination.opg.bone_lesion.have || '-');
+                if (auxiliary_examination.opg.bone_lesion.have === '有' && auxiliary_examination.opg.bone_lesion.detail) {
+                    opgText += '（具体：' + escapeHtml(auxiliary_examination.opg.bone_lesion.detail) + '）';
+                }
+                opgText += '；';
+            }
+            if (auxiliary_examination.opg.periodontal_bone) {
+                opgText += '牙周骨组织情况：' + escapeHtml(auxiliary_examination.opg.periodontal_bone);
+            }
+            html += '<tr><td class="fw-bold bg-light">全口曲面断层片</td><td>' + opgText + '</td></tr>';
+        }
+        
+        if (auxiliary_examination.cbct) {
+            html += '<tr><td class="fw-bold bg-light">CBCT</td><td>' + escapeHtml(auxiliary_examination.cbct) + '</td></tr>';
+        }
+        
+        if (auxiliary_examination.other) {
+            html += '<tr><td class="fw-bold bg-light">其他检查</td><td>' + escapeHtml(auxiliary_examination.other) + '</td></tr>';
+        }
+    }
+    
+    // 九、诊断
+    if (record.primary_diagnosis || record.secondary_diagnosis) {
+        html += '<tr class="table-info"><td colspan="2" class="fw-bold">九、诊断</td></tr>';
+        if (record.primary_diagnosis) {
+            html += '<tr><td class="fw-bold bg-light">主要诊断</td><td>' + escapeHtml(record.primary_diagnosis) + '</td></tr>';
+        }
+        if (record.secondary_diagnosis) {
+            html += '<tr><td class="fw-bold bg-light">次要诊断</td><td>' + escapeHtml(record.secondary_diagnosis) + '</td></tr>';
+        }
+    }
+    
+    // 十、治疗计划
+    const treatment_plan = record.treatment_plan || {};
+    if (Object.keys(treatment_plan).length > 0 || record.treatment_goal) {
+        html += '<tr class="table-info"><td colspan="2" class="fw-bold">十、治疗计划</td></tr>';
+        if (record.treatment_goal) {
+            html += '<tr><td class="fw-bold bg-light">治疗目标/原则</td><td>' + escapeHtml(record.treatment_goal) + '</td></tr>';
+        }
+        if (treatment_plan.appliance) {
+            let applianceText = treatment_plan.appliance.types || '-';
+            if (treatment_plan.appliance.fixed_types) {
+                applianceText += '（' + escapeHtml(treatment_plan.appliance.fixed_types) + '）';
+            }
+            if (treatment_plan.appliance.mixed_detail) {
+                applianceText += '，' + escapeHtml(treatment_plan.appliance.mixed_detail);
+            }
+            html += '<tr><td class="fw-bold bg-light">矫治器选择</td><td>' + applianceText + '</td></tr>';
+        }
+        if (treatment_plan.extraction) {
+            let extractionText = treatment_plan.extraction.have || '-';
+            if (treatment_plan.extraction.have === '是') {
+                if (treatment_plan.extraction.teeth) {
+                    extractionText += '（拔牙牙位：' + escapeHtml(treatment_plan.extraction.teeth) + '）';
+                }
+                if (treatment_plan.extraction.reason) {
+                    extractionText += '，拔牙原因：' + escapeHtml(treatment_plan.extraction.reason);
+                }
+            }
+            html += '<tr><td class="fw-bold bg-light">是否拔牙</td><td>' + extractionText + '</td></tr>';
+        }
+        if (treatment_plan.auxiliary) {
+            let auxiliaryText = treatment_plan.auxiliary.have || '-';
+            if (treatment_plan.auxiliary.have === '有') {
+                if (treatment_plan.auxiliary.detail) {
+                    auxiliaryText += '，具体：' + escapeHtml(treatment_plan.auxiliary.detail);
+                }
+                if (treatment_plan.auxiliary.start || treatment_plan.auxiliary.end) {
+                    auxiliaryText += '，治疗时间：' + (treatment_plan.auxiliary.start || '-') + ' - ' + (treatment_plan.auxiliary.end || '-');
+                }
+            }
+            html += '<tr><td class="fw-bold bg-light">辅助治疗</td><td>' + auxiliaryText + '</td></tr>';
+        }
+        if (treatment_plan.duration) {
+            let durationText = (treatment_plan.duration.months || '-') + '个月';
+            if (treatment_plan.duration.start || treatment_plan.duration.end) {
+                durationText += '（' + (treatment_plan.duration.start || '-') + ' - ' + (treatment_plan.duration.end || '-') + '）';
+            }
+            html += '<tr><td class="fw-bold bg-light">治疗周期预估</td><td>' + escapeHtml(durationText) + '</td></tr>';
+        }
+    }
+    
+    html += '</tbody>';
+    html += '</table>';
+    html += '</div>';
+    html += '</div>';
+    
+    return html;
+}
+
+function addTableRow(label, value) {
+    // 只显示有值的字段（空值不显示）
+    if (value === null || value === undefined || value === '') {
+        return '';
+    }
+    return '<tr><td class="fw-bold" style="width: 40%;">' + escapeHtml(label) + '</td><td>' + escapeHtml(String(value)) + '</td></tr>';
+}
+
+function addTableRowWithMm(label, mainValue, mmValue) {
+    // 处理主值和测量值的组合显示
+    let displayValue = '';
+    
+    // 检查主值是否有效
+    const hasMainValue = mainValue !== null && mainValue !== undefined && mainValue !== '';
+    // 检查测量值是否有效
+    const hasMmValue = mmValue !== null && mmValue !== undefined && mmValue !== '';
+    
+    if (!hasMainValue && !hasMmValue) {
+        // 两者都为空，不显示这一行
+        return '';
+    }
+    
+    if (hasMainValue && hasMmValue) {
+        // 两者都有值，组合显示：主值 (测量值mm)
+        let mmStr = String(mmValue).trim();
+        // 如果测量值不包含单位，添加mm
+        if (!mmStr.toLowerCase().includes('mm')) {
+            mmStr = mmStr + 'mm';
+        }
+        displayValue = String(mainValue) + ' (' + mmStr + ')';
+    } else if (hasMainValue) {
+        // 只有主值有值
+        displayValue = String(mainValue);
+    } else if (hasMmValue) {
+        // 只有测量值有值，只显示测量值
+        displayValue = String(mmValue).trim();
+        // 如果测量值不包含单位，添加mm
+        if (!displayValue.toLowerCase().includes('mm')) {
+            displayValue = displayValue + 'mm';
+        }
+    }
+    
+    return '<tr><td class="fw-bold" style="width: 40%;">' + escapeHtml(label) + '</td><td>' + escapeHtml(displayValue) + '</td></tr>';
+}
+
+function showImageModal(imagePath) {
+    // 简单的图片预览
+    const modal = document.createElement('div');
+    modal.className = 'modal fade';
+    modal.innerHTML = `
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">病历图片</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body text-center">
+                    <img src="/static/${imagePath}" class="img-fluid" alt="病历图片">
+                </div>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+    const bsModal = new bootstrap.Modal(modal);
+    bsModal.show();
+    modal.addEventListener('hidden.bs.modal', function() {
+        document.body.removeChild(modal);
+    });
 }
 
 // 统一审核口腔内图片
@@ -405,11 +1901,19 @@ function reviewOralAnnotationsUnified(patientId, action) {
         return;
     }
     const url = '{{ url_for("main.review_oral_annotations_unified", patient_id=0) }}'.replace('0', patientId);
+    
+    // 如果是驳回操作，需要输入备注
+    if (action === 'reject') {
+        // 使用模态框输入备注
+        showReviewNotesModal(patientId, action, url, '口腔内图片标注');
+    } else {
+        // 通过操作，直接提交（可选备注）
     const notes = prompt('请输入审核备注（可选）：') || '';
     postJSON(url, { action, notes }).then(data => {
-        alert(data.message || (action==='approve'?'已通过':'已驳回'));
+            alert(data.message || '已通过');
         location.reload();
-    }).catch(()=>alert('请求失败'));
+        }).catch(() => alert('请求失败'));
+    }
 }
 
 // 统一审核面部图片
@@ -418,11 +1922,19 @@ function reviewFacialAnnotationsUnified(patientId, action) {
         return;
     }
     const url = '{{ url_for("main.review_facial_annotations_unified", patient_id=0) }}'.replace('0', patientId);
+    
+    // 如果是驳回操作，需要输入备注
+    if (action === 'reject') {
+        // 使用模态框输入备注
+        showReviewNotesModal(patientId, action, url, '面部图片标注');
+    } else {
+        // 通过操作，直接提交（可选备注）
     const notes = prompt('请输入审核备注（可选）：') || '';
     postJSON(url, { action, notes }).then(data => {
-        alert(data.message || (action==='approve'?'已通过':'已驳回'));
+            alert(data.message || '已通过');
         location.reload();
-    }).catch(()=>alert('请求失败'));
+        }).catch(() => alert('请求失败'));
+    }
 }
 // 页面加载时绘制所有缩略图标注
 document.addEventListener('DOMContentLoaded', function() {
@@ -456,7 +1968,7 @@ function initThumbnailCanvas(img, canvas, imageId, patientId) {
   canvas.height = img.height;
   
   // 构建正确的URL（使用新的路由格式）
-  var url = '/patient/' + patientId + '/oral_image/' + imageId + '/annotations';
+  var url = '/annotation/patient/' + patientId + '/oral_image/' + imageId + '/annotations';
   
   console.log('加载标注URL:', url, 'imageId:', imageId, 'patientId:', patientId);
   
@@ -527,14 +2039,15 @@ function showAnnotationPreview(imageSrc, imageId, patientId) {
         console.log('设置Canvas - 显示尺寸:', canvas.width, 'x', canvas.height, '自然尺寸:', img.naturalWidth, 'x', img.naturalHeight);
         
         // 构建正确的URL（使用新的路由格式）
-        var url = '/patient/' + patientId + '/oral_image/' + imageId + '/annotations';
+        var url = '/annotation/patient/' + patientId + '/oral_image/' + imageId + '/annotations';
         
         fetch(url)
           .then(r => r.json())
           .then(data => {
             if (data.success && data.annotations) {
               drawAnnotationsPreview(canvas, img, data.annotations);
-              infoDiv.innerHTML = '<i class="bi bi-info-circle"></i> 共 ' + data.annotations.length + ' 个标注';
+              // 显示详细的标注信息，包括表单数据
+              infoDiv.innerHTML = formatAnnotationInfo(data.annotations);
             } else {
               infoDiv.innerHTML = '<i class="bi bi-exclamation-triangle"></i> 无标注数据';
             }
@@ -627,6 +2140,120 @@ function drawAnnotationsPreview(canvas, img, annotations) {
   console.log('预览标注绘制完成，共', annotations.length, '个');
 }
 
+// 获取字段名到中文标签的映射（使用统一的字段标签定义）
+function getFieldLabelMap() {
+    // 如果 oral_annotation.js 已经加载，使用其定义的统一映射
+    if (typeof FIELD_LABEL_MAP !== 'undefined') {
+        return FIELD_LABEL_MAP;
+    }
+    // 如果 oral_annotation.js 已加载但 FIELD_LABEL_MAP 未定义，尝试从 OralAnnotationSystem 获取
+    if (typeof OralAnnotationSystem !== 'undefined' && window.oralAnnotation) {
+        return window.oralAnnotation.getFieldLabelMap();
+    }
+    // 否则返回空对象（字段名将直接显示）
+    return {};
+}
+
+// 获取字段值的中文显示（如果字段值需要转换）
+function getFieldValueDisplay(fieldName, fieldValue) {
+    if (!fieldValue || fieldValue === '') {
+        return fieldValue;
+    }
+    
+    // 如果 oral_annotation.js 已经加载，使用其定义的统一映射
+    if (typeof FIELD_VALUE_MAP !== 'undefined' && FIELD_VALUE_MAP[fieldName] && FIELD_VALUE_MAP[fieldName][fieldValue]) {
+        return FIELD_VALUE_MAP[fieldName][fieldValue];
+    }
+    
+    // 否则直接返回原值（可能已经是中文）
+    return fieldValue;
+}
+
+// 格式化标注信息显示（包括表单数据）- 与patient_detail.html保持一致
+function formatAnnotationInfo(annotations) {
+  if (!annotations || annotations.length === 0) {
+    return '<div class="text-center text-muted py-3"><i class="bi bi-info-circle"></i> 暂无标注</div>';
+  }
+  
+  var typeNames = {
+    'tooth_position': '牙位标注',
+    'tooth_disease': '牙体疾病',
+    'periodontal': '牙周疾病',
+    'restoration': '修复体',
+    'developmental': '发育异常',
+    'dentition': '牙列异常'
+  };
+  
+  var html = '<div class="mb-2"><strong class="text-primary">共 ' + annotations.length + ' 个标注</strong></div>';
+  
+  annotations.forEach(function(ann, index) {
+    var typeName = typeNames[ann.annotation_type] || ann.annotation_type || '未知类型';
+    
+    html += '<div class="card mb-3 border-primary">';
+    html += '<div class="card-header bg-primary text-white py-2">';
+        html += '<strong><i class="bi bi-tag"></i> 标注 ' + (index + 1) + '：' + escapeHtml(typeName) + '</strong>';
+    html += '</div>';
+    html += '<div class="card-body p-3">';
+    
+    // 牙位信息
+    if (ann.tooth_position) {
+      html += '<div class="mb-2">';
+            html += '<span class="badge bg-info fs-6">牙位: ' + escapeHtml(ann.tooth_position) + '</span>';
+      html += '</div>';
+    }
+    
+    // 显示 attributes 中的表单数据
+    if (ann.attributes && typeof ann.attributes === 'object') {
+      var hasAttributes = false;
+      html += '<table class="table table-sm table-bordered mb-2">';
+      html += '<tbody>';
+      
+      for (var key in ann.attributes) {
+        var value = ann.attributes[key];
+        if (value !== null && value !== undefined && value !== '') {
+          hasAttributes = true;
+          var fieldLabelMap = getFieldLabelMap();
+          var fieldName = fieldLabelMap[key] || key;
+          
+          // 转换字段值为中文显示
+          if (Array.isArray(value)) {
+            value = value.map(function(v) {
+              return getFieldValueDisplay(key, v);
+            }).join('、');
+          } else {
+            value = getFieldValueDisplay(key, value);
+          }
+          
+          html += '<tr>';
+                    html += '<td class="fw-bold" style="width: 40%;">' + escapeHtml(fieldName) + '</td>';
+                    html += '<td>' + escapeHtml(value) + '</td>';
+          html += '</tr>';
+        }
+      }
+      
+      html += '</tbody>';
+      html += '</table>';
+      
+      if (!hasAttributes) {
+        html = html.replace('<table class="table table-sm table-bordered mb-2">', '');
+        html = html.replace('</table>', '');
+      }
+    }
+    
+    // 备注信息
+    if (ann.notes) {
+      html += '<div class="alert alert-light border mb-0">';
+            html += '<small class="text-muted"><i class="bi bi-chat-left-text"></i> <strong>备注：</strong>' + escapeHtml(ann.notes) + '</small>';
+      html += '</div>';
+    }
+    
+    html += '</div>';
+    html += '</div>';
+  });
+  
+  return html;
+}
+
 // 绘制标注到Canvas（缩略图）
 function drawAnnotations(canvas, img, annotations) {
   var ctx = canvas.getContext('2d');
@@ -717,17 +2344,82 @@ function drawAnnotations(canvas, img, annotations) {
   <div class="modal-dialog modal-xl modal-dialog-centered">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title">标注预览</h5>
+        <h5 class="modal-title"><i class="bi bi-image"></i> 标注详情预览</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
-      <div class="modal-body p-0" style="position: relative; background: #f8f9fa;">
-        <div id="previewContainer" style="position: relative; display: inline-block; margin: 0 auto;">
-          <img id="previewImage" src="" class="img-fluid" alt="口腔图片" style="display: block; max-width: 100%;">
-          <canvas id="previewCanvas" style="position: absolute; top: 0; left: 0; pointer-events: none;"></canvas>
+      <div class="modal-body p-3">
+        <div class="row g-3">
+          <!-- 左侧：图片预览 -->
+          <div class="col-md-6">
+            <div class="card">
+              <div class="card-header bg-light">
+                <small class="text-muted"><i class="bi bi-image"></i> 图片预览</small>
+              </div>
+              <div class="card-body p-2" style="position: relative; background: #f8f9fa; min-height: 400px; display: flex; align-items: center; justify-content: center;">
+                <div id="previewContainer" style="position: relative; display: inline-block; max-width: 100%;">
+                  <img id="previewImage" src="" class="img-fluid" alt="口腔图片" style="display: block; max-width: 100%;">
+                  <canvas id="previewCanvas" style="position: absolute; top: 0; left: 0; pointer-events: none;"></canvas>
+                </div>
+              </div>
+            </div>
+          </div>
+          <!-- 右侧：标注信息 -->
+          <div class="col-md-6">
+            <div class="card h-100">
+              <div class="card-header bg-light">
+                <small class="text-muted"><i class="bi bi-list-ul"></i> 标注信息</small>
+              </div>
+              <div class="card-body p-3" style="overflow-y: auto; max-height: 500px;">
+                <div id="annotationInfo">加载中...</div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
-        <div id="annotationInfo" class="text-muted small me-auto">加载中...</div>
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 病历标注预览模态框 -->
+<div class="modal fade" id="medicalRecordPreviewModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-file-medical"></i> 病历标注详情</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-3">
+        <div class="row g-3">
+          <!-- 左侧：病历图片 -->
+          <div class="col-md-6">
+            <div class="card">
+              <div class="card-header bg-light">
+                <small class="text-muted"><i class="bi bi-image"></i> 病历图片</small>
+              </div>
+              <div class="card-body p-2" style="background: #f8f9fa; min-height: 400px;">
+                <div id="medicalRecordImages" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center;">
+                  <div class="text-muted">加载中...</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <!-- 右侧：标注内容 -->
+          <div class="col-md-6">
+            <div class="card h-100">
+              <div class="card-header bg-light">
+                <small class="text-muted"><i class="bi bi-list-ul"></i> 标注内容</small>
+              </div>
+              <div class="card-body p-3" style="overflow-y: auto; max-height: 600px;">
+                <div id="medicalRecordInfo">加载中...</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
       </div>
     </div>

@@ -285,7 +285,7 @@ $(document).ready(function() {
         saveUrl: '{{ url_for("main.save_facial_annotations_unified", patient_id=patient.id) }}',
         loadUrl: '{{ url_for("main.get_facial_annotations_unified", patient_id=patient.id) }}',
         completeUrl: '{{ url_for("main.complete_facial_annotations", patient_id=patient.id) }}',
-        redirectUrl: '{{ url_for("main.view_patient", patient_id=patient.id) }}',
+        redirectUrl: '{{ url_for("main.patient.patients") }}',
         frontalImages: {{ frontal_images|map(attribute='id')|list|tojson }},
         lateralImages: {{ lateral_images|map(attribute='id')|list|tojson }},
         smileImages: {{ smile_images|map(attribute='id')|list|tojson }}

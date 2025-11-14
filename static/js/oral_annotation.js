@@ -4,6 +4,127 @@
  * 使用ES5语法以避免兼容性问题
  */
 
+// 字段名到中文标签的统一映射（与表单定义保持一致）
+var FIELD_LABEL_MAP = {
+    // 通用字段
+    'tooth_position': '牙位',
+    'notes': '备注',
+    
+    // 牙体疾病字段
+    'disease_type': '疾病类型',
+    'caries_degree': '病变程度',
+    'defect_range': '缺损范围',
+    'defect_cause': '缺损原因',
+    'tetracycline_degree': '着色程度',
+    'tetracycline_range': '着色范围',
+    'fluorosis_degree': '病变程度',
+    'fluorosis_range': '病变范围',
+    'wear_degree': '磨损程度',
+    
+    // 牙周疾病字段
+    'periodontal_disease_type': '疾病类型',
+    'gingivitis_degree': '炎症程度',
+    'gingivitis_color': '颜色',
+    'gingivitis_morphology': '形态',
+    'recession_location': '退缩部位',
+    'recession_degree': '退缩程度',
+    'root_exposure': '牙根暴露情况',
+    
+    // 修复体字段
+    'restoration_type': '修复体类型',
+    'restoration_material': '修复材料',
+    'restoration_location': '修复位置',
+    
+    // 发育异常字段
+    'anomaly_type': '异常类型',
+    'anomaly_category': '异常类别',
+    'eruption_status': '萌出状态',
+    'eruption_delay': '萌出延迟',
+    'shedding_status': '脱落情况',
+    'ectopic_direction': '异位方向',
+    'has_impaction': '有阻生',
+    'impaction_position': '阻生位置',
+    'impaction_degree': '阻生程度',
+    
+    // 牙列异常字段
+    'dentition_type': '异常类型',
+    'crowding_degree': '拥挤程度',
+    'spacing_degree': '稀疏程度',
+    'crossbite_degree': '反合程度',
+    'overjet_degree': '深覆盖程度',
+    'overbite_degree': '深覆合程度'
+};
+
+// 选项值到中文的映射（与表单选项保持一致）
+var FIELD_VALUE_MAP = {
+    // 疾病类型
+    'disease_type': {
+        'caries': '龋齿',
+        'defect': '牙体缺损',
+        'tetracycline': '四环素牙',
+        'fluorosis': '氟斑牙',
+        'demineralization': '牙面脱矿',
+        'crack': '釉质裂纹',
+        'wear': '磨损'
+    },
+    
+    // 牙周疾病类型
+    'periodontal_disease_type': {
+        'gingivitis': '牙龈炎症',
+        'recession': '牙龈退缩'
+    },
+    
+    // 修复体类型（值本身就是中文，不需要映射）
+    
+    // 异常类别
+    'anomaly_category': {
+        'number': '牙齿数目异常',
+        'morphology': '牙齿形态异常',
+        'eruption': '牙齿萌出异常'
+    },
+    
+    // 异常类型（发育异常）
+    'anomaly_type': {
+        '多生牙': '多生牙',
+        '缺牙': '缺牙',
+        '畸形中央尖': '畸形中央尖',
+        '牙中牙': '牙中牙',
+        '融合牙': '融合牙',
+        '双生牙': '双生牙',
+        '过小牙': '过小牙',
+        '过大牙': '过大牙',
+        '萌出过早': '萌出过早',
+        '萌出过迟': '萌出过迟',
+        '异位萌出': '异位萌出'
+    },
+    
+    // 牙列异常类型
+    'dentition_type': {
+        'crowding': '牙列拥挤',
+        'spacing': '牙列间隙',
+        'anterior_crossbite': '前牙反合',
+        'deep_overjet': '前牙深覆盖',
+        'deep_overbite': '前牙深覆合',
+        'posterior_crossbite': '后牙反合',
+        'scissor_bite': '后牙锁合'
+    }
+};
+
+// 获取字段值的中文显示（如果字段值需要转换）
+function getFieldValueDisplay(fieldName, fieldValue) {
+    if (!fieldValue || fieldValue === '') {
+        return fieldValue;
+    }
+    
+    // 如果字段值映射存在，使用映射
+    if (FIELD_VALUE_MAP[fieldName] && FIELD_VALUE_MAP[fieldName][fieldValue]) {
+        return FIELD_VALUE_MAP[fieldName][fieldValue];
+    }
+    
+    // 否则直接返回原值（可能已经是中文）
+    return fieldValue;
+}
+
 function OralAnnotationSystem(config) {
     var self = this;
     
@@ -296,7 +417,8 @@ OralAnnotationSystem.prototype.completeAnnotationFromForm = function() {
         points: null, // 不需要绘制
         color: this.getColor(),
         tooth_position: attributes.tooth_position || null, // 如果有牙位信息，提取出来
-        notes: $('#annotationNotes').val() || '' // 备注信息
+        notes: $('#annotationNotes').val() || '', // 备注信息
+        visible: true // 默认可见
     };
     
     // 添加到标注列表
@@ -370,7 +492,8 @@ OralAnnotationSystem.prototype.finishDrawing = function() {
         points: relativePoints,
         color: this.getColor(),
         attributes: attributes,
-        notes: $('#annotationNotes').val() || ''
+        notes: $('#annotationNotes').val() || '',
+        visible: true // 默认可见
     };
     
     this.annotations.push(annotation);
@@ -401,9 +524,17 @@ OralAnnotationSystem.prototype.resetForm = function() {
 OralAnnotationSystem.prototype.redrawCanvas = function() {
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     
-    // 绘制所有已完成的标注
+    // 绘制所有已完成的标注（只绘制可见的）
     for (var i = 0; i < this.annotations.length; i++) {
-        this.drawAnnotation(this.annotations[i], i === this.selectedAnnotationIndex);
+        var ann = this.annotations[i];
+        // 确保visible属性存在，默认为true
+        if (ann.visible === undefined) {
+            ann.visible = true;
+        }
+        // 只绘制可见的标注
+        if (ann.visible) {
+            this.drawAnnotation(ann, i === this.selectedAnnotationIndex);
+        }
     }
     
     // 绘制当前正在绘制的内容
@@ -477,12 +608,45 @@ OralAnnotationSystem.prototype.getAnnotationLabel = function(ann) {
     return label;
 };
 
+// 切换标注显示/隐藏
+OralAnnotationSystem.prototype.toggleAnnotationVisibility = function(index) {
+    if (index < 0 || index >= this.annotations.length) {
+        return;
+    }
+    
+    var ann = this.annotations[index];
+    // 确保visible属性存在
+    if (ann.visible === undefined) {
+        ann.visible = true;
+    }
+    
+    ann.visible = !ann.visible;
+    this.redrawCanvas();
+    this.updateAnnotationsList();
+};
+
+// 隐藏所有标注
+OralAnnotationSystem.prototype.hideAllAnnotations = function() {
+    for (var i = 0; i < this.annotations.length; i++) {
+        this.annotations[i].visible = false;
+    }
+    this.redrawCanvas();
+    this.updateAnnotationsList();
+};
+
+// 显示所有标注
+OralAnnotationSystem.prototype.showAllAnnotations = function() {
+    for (var i = 0; i < this.annotations.length; i++) {
+        this.annotations[i].visible = true;
+    }
+    this.redrawCanvas();
+    this.updateAnnotationsList();
+};
+
 // 更新标注列表
 OralAnnotationSystem.prototype.updateAnnotationsList = function() {
     var container = $('#annotationsList');
     var count = this.annotations.length;
-    
-    $('#annotationCount').text(count);
     
     if (count === 0) {
         container.html('<p class="text-muted small text-center mb-0">暂无标注</p>');
@@ -499,14 +663,27 @@ OralAnnotationSystem.prototype.updateAnnotationsList = function() {
     };
     
     var html = '';
+    var visibleCount = 0;
     for (var i = 0; i < this.annotations.length; i++) {
         var ann = this.annotations[i];
-        var selected = i === this.selectedAnnotationIndex ? 'selected' : '';
+        // 确保visible属性存在，默认为true
+        if (ann.visible === undefined) {
+            ann.visible = true;
+        }
+        if (ann.visible) {
+            visibleCount++;
+        }
         
-        html += '<div class="card mb-2 annotation-card ' + selected + '" onclick="window.oralAnnotation.selectAnnotation(' + i + ')">';
+        var selected = i === this.selectedAnnotationIndex ? 'selected' : '';
+        var hiddenClass = !ann.visible ? 'opacity-50' : '';
+        
+        html += '<div class="card mb-2 annotation-card ' + selected + ' ' + hiddenClass + '" onclick="window.oralAnnotation.selectAnnotation(' + i + ')">';
         html += '  <div class="card-body p-2">';
         html += '    <div class="d-flex justify-content-between align-items-start">';
         html += '      <div class="flex-grow-1">';
+        if (!ann.visible) {
+            html += '        <span class="badge bg-secondary badge-annotation-type mb-1"><i class="bi bi-eye-slash"></i> 已隐藏</span><br>';
+        }
         html += '        <span class="badge badge-annotation-type" style="background-color: ' + ann.color + '">' + typeNames[ann.annotation_type] + '</span>';
         if (ann.tooth_position) {
             html += '        <span class="badge bg-secondary badge-annotation-type">' + ann.tooth_position + '</span>';
@@ -521,13 +698,21 @@ OralAnnotationSystem.prototype.updateAnnotationsList = function() {
             html += '        <div class="small text-muted mt-1">' + ann.notes + '</div>';
         }
         html += '      </div>';
-        html += '      <button class="btn btn-sm btn-outline-danger" onclick="window.oralAnnotation.deleteAnnotation(' + i + '); event.stopPropagation();">';
-        html += '        <i class="bi bi-trash"></i>';
-        html += '      </button>';
+        html += '      <div class="btn-group-vertical btn-group-sm">';
+        html += '        <button class="btn btn-sm ' + (ann.visible ? 'btn-outline-secondary' : 'btn-outline-success') + '" onclick="window.oralAnnotation.toggleAnnotationVisibility(' + i + '); event.stopPropagation();" title="' + (ann.visible ? '隐藏' : '显示') + '">';
+        html += '          <i class="bi ' + (ann.visible ? 'bi-eye-slash' : 'bi-eye') + '"></i>';
+        html += '        </button>';
+        html += '        <button class="btn btn-sm btn-outline-danger" onclick="window.oralAnnotation.deleteAnnotation(' + i + '); event.stopPropagation();" title="删除">';
+        html += '          <i class="bi bi-trash"></i>';
+        html += '        </button>';
+        html += '      </div>';
         html += '    </div>';
         html += '  </div>';
         html += '</div>';
     }
+    
+    // 更新可见标注数量显示
+    $('#annotationCount').text(visibleCount + '/' + this.annotations.length);
     
     container.html(html);
 };
@@ -716,6 +901,12 @@ OralAnnotationSystem.prototype.loadAnnotations = function() {
         success: function(response) {
             if (response.success) {
                 self.annotations = response.annotations || [];
+                // 确保所有标注都有visible属性（兼容旧数据）
+                for (var i = 0; i < self.annotations.length; i++) {
+                    if (self.annotations[i].visible === undefined) {
+                        self.annotations[i].visible = true;
+                    }
+                }
                 self.updateAnnotationsList();
                 self.redrawCanvas();
             }
@@ -846,9 +1037,9 @@ OralAnnotationSystem.prototype.requiresDrawing = function() {
         // 检查疾病类型
         var diseaseType = $('[name="disease_type"]').val();
         // 需要勾画的疾病类型：龋齿、牙体缺损、牙面脱矿、釉质裂纹、磨损
-        if (diseaseType === 'caries' || diseaseType === 'defect' || 
-            diseaseType === 'demineralization' || diseaseType === 'crack' || 
-            diseaseType === 'wear') {
+        if (diseaseType === '龋齿' || diseaseType === '牙体缺损' || 
+            diseaseType === '牙面脱矿' || diseaseType === '釉质裂纹' || 
+            diseaseType === '磨损') {
             return true;
         }
         // 四环素牙、氟斑牙不需要勾画，只需要表单填写
@@ -1090,13 +1281,13 @@ OralAnnotationSystem.prototype.getToothDiseaseForm = function() {
         '<div class="mb-2">' +
         '<label class="form-label small mb-1">疾病类型</label>' +
         '<select class="form-select form-select-sm" name="disease_type">' +
-        '<option value="caries">龋齿（需勾画病变部位）</option>' +
-        '<option value="defect">牙体缺损（需勾画缺损部位）</option>' +
-        '<option value="tetracycline">四环素牙（仅表单）</option>' +
-        '<option value="fluorosis">氟斑牙（仅表单）</option>' +
-        '<option value="demineralization">牙面脱矿（需勾画缺损部位）</option>' +
-        '<option value="crack">釉质裂纹（需勾画隐裂部位）</option>' +
-        '<option value="wear">磨损（需勾画磨损部位）</option>' +
+        '<option value="龋齿">龋齿（需勾画病变部位）</option>' +
+        '<option value="牙体缺损">牙体缺损（需勾画缺损部位）</option>' +
+        '<option value="四环素牙">四环素牙（仅表单）</option>' +
+        '<option value="氟斑牙">氟斑牙（仅表单）</option>' +
+        '<option value="牙面脱矿">牙面脱矿（需勾画缺损部位）</option>' +
+        '<option value="釉质裂纹">釉质裂纹（需勾画隐裂部位）</option>' +
+        '<option value="磨损">磨损（需勾画磨损部位）</option>' +
         '</select>' +
         '</div>' +
         
@@ -1200,18 +1391,18 @@ OralAnnotationSystem.prototype.updateDiseaseFormFields = function() {
     $('#form_tooth_disease .disease-attrs').hide();
     
     // 根据疾病类型显示相应属性
-    if (diseaseType === 'caries') {
+    if (diseaseType === '龋齿') {
         $('#caries_attrs').show();
-    } else if (diseaseType === 'defect') {
+    } else if (diseaseType === '牙体缺损') {
         $('#defect_attrs').show();
-    } else if (diseaseType === 'tetracycline') {
+    } else if (diseaseType === '四环素牙') {
         $('#tetracycline_attrs').show();
-    } else if (diseaseType === 'fluorosis') {
+    } else if (diseaseType === '氟斑牙') {
         $('#fluorosis_attrs').show();
-    } else if (diseaseType === 'wear') {
+    } else if (diseaseType === '磨损') {
         $('#wear_attrs').show();
     }
-    // demineralization和crack不需要额外属性
+    // 牙面脱矿和釉质裂纹不需要额外属性
 };
 
 // 获取牙周疾病表单
@@ -1224,8 +1415,8 @@ OralAnnotationSystem.prototype.getPeriodontalForm = function() {
         '<div class="mb-2">' +
         '<label class="form-label small mb-1">疾病类型</label>' +
         '<select class="form-select form-select-sm" name="periodontal_disease_type">' +
-        '<option value="gingivitis">牙龈炎症</option>' +
-        '<option value="recession">牙龈退缩</option>' +
+        '<option value="牙龈炎症">牙龈炎症</option>' +
+        '<option value="牙龈退缩">牙龈退缩</option>' +
         '</select>' +
         '</div>' +
         
@@ -1301,11 +1492,17 @@ OralAnnotationSystem.prototype.updatePeriodontalFormFields = function() {
     $('#form_periodontal .periodontal-attrs').hide();
     
     // 根据疾病类型显示相应属性
-    if (diseaseType === 'gingivitis') {
+    if (diseaseType === '牙龈炎症') {
         $('#gingivitis_attrs').show();
-    } else if (diseaseType === 'recession') {
+    } else if (diseaseType === '牙龈退缩') {
         $('#recession_attrs').show();
     }
+};
+
+// 获取字段名到中文标签的映射（使用统一的字段标签定义）
+OralAnnotationSystem.prototype.getFieldLabelMap = function() {
+    // 直接返回统一的字段标签映射
+    return FIELD_LABEL_MAP;
 };
 
 // 获取修复体表单
@@ -1350,9 +1547,9 @@ OralAnnotationSystem.prototype.getDevelopmentalForm = function() {
         '<div class="mb-2">' +
         '<label class="form-label small mb-1">异常类别</label>' +
         '<select class="form-select form-select-sm" name="anomaly_category">' +
-        '<option value="number">牙齿数目异常</option>' +
-        '<option value="morphology">牙齿形态异常</option>' +
-        '<option value="eruption">牙齿萌出异常</option>' +
+        '<option value="牙齿数目异常">牙齿数目异常</option>' +
+        '<option value="牙齿形态异常">牙齿形态异常</option>' +
+        '<option value="牙齿萌出异常">牙齿萌出异常</option>' +
         '</select>' +
         '</div>' +
         '<div class="mb-2">' +
@@ -1404,13 +1601,13 @@ OralAnnotationSystem.prototype.getDentitionForm = function() {
         '<div class="mb-2">' +
         '<label class="form-label small mb-1">异常类型</label>' +
         '<select class="form-select form-select-sm" name="anomaly_type">' +
-        '<option value="crowding">牙列拥挤</option>' +
-        '<option value="spacing">牙列间隙</option>' +
-        '<option value="anterior_crossbite">前牙反合</option>' +
-        '<option value="deep_overjet">前牙深覆盖</option>' +
-        '<option value="deep_overbite">前牙深覆合</option>' +
-        '<option value="posterior_crossbite">后牙反合</option>' +
-        '<option value="scissor_bite">后牙锁合</option>' +
+        '<option value="牙列拥挤">牙列拥挤</option>' +
+        '<option value="牙列间隙">牙列间隙</option>' +
+        '<option value="前牙反合">前牙反合</option>' +
+        '<option value="前牙深覆盖">前牙深覆盖</option>' +
+        '<option value="前牙深覆合">前牙深覆合</option>' +
+        '<option value="后牙反合">后牙反合</option>' +
+        '<option value="后牙锁合">后牙锁合</option>' +
         '</select>' +
         '</div>' +
         
@@ -1489,15 +1686,15 @@ OralAnnotationSystem.prototype.updateDentitionFormFields = function() {
     $('#form_dentition .dentition-attrs').hide();
     
     // 根据异常类型显示相应属性
-    if (anomalyType === 'crowding') {
+    if (anomalyType === '牙列拥挤') {
         $('#crowding_attrs').show();
-    } else if (anomalyType === 'spacing') {
+    } else if (anomalyType === '牙列间隙') {
         $('#spacing_attrs').show();
-    } else if (anomalyType === 'anterior_crossbite') {
+    } else if (anomalyType === '前牙反合') {
         $('#anterior_crossbite_attrs').show();
-    } else if (anomalyType === 'deep_overjet') {
+    } else if (anomalyType === '前牙深覆盖') {
         $('#deep_overjet_attrs').show();
-    } else if (anomalyType === 'deep_overbite') {
+    } else if (anomalyType === '前牙深覆合') {
         $('#deep_overbite_attrs').show();
     }
     // posterior_crossbite和scissor_bite只需要标注牙位，不需要程度

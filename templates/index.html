@@ -23,7 +23,7 @@
                         支持多人协作，自动分配编号，实时更新状态
                     </p>
                     <div class="d-grid gap-3 d-md-flex justify-content-md-center">
-                        <a href="{{ url_for('main.patients') }}" class="btn btn-primary btn-lg px-5">
+                        <a href="{{ url_for('main.patient.patients') }}" class="btn btn-primary btn-lg px-5">
                             <i class="bi bi-arrow-right-circle"></i> 进入系统
                         </a>
                         {% if current_user.is_authenticated and current_user.is_admin() %}

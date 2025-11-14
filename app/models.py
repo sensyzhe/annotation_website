@@ -337,8 +337,8 @@ class FacialAnnotation(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
-    # 关系
-    patient = db.relationship('Patient', backref='facial_annotation')
+    # 关系（设置级联删除）
+    patient = db.relationship('Patient', backref=db.backref('facial_annotations', lazy=True, cascade='all, delete-orphan'))
 
 """
 FacialAnnotation.annotation_data JSON结构说明：
@@ -520,3 +520,20 @@ Annotation.attributes JSON结构说明：
     }
 }
 """
+
+
+class BugReport(db.Model):
+    """Bug反馈表"""
+    id = db.Column(db.Integer, primary_key=True)
+    reporter_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)  # 反馈者
+    title = db.Column(db.String(200), nullable=False)  # 标题
+    description = db.Column(db.Text, nullable=False)  # 详细描述
+    page_url = db.Column(db.String(500))  # 页面URL（精准定位）
+    screenshot_path = db.Column(db.String(500))  # 截图路径（可选）
+    status = db.Column(db.String(20), default='pending')  # pending(待处理), processing(处理中), resolved(已解决), closed(已关闭)
+    admin_notes = db.Column(db.Text)  # 管理员备注
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # 关系
+    reporter = db.relationship('User', backref='bug_reports')

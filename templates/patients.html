@@ -189,7 +189,7 @@
         {% if current_user.role in ['annotator','admin'] %}
         <li class="nav-item">
             <button class="nav-link {% if tab_index == 0 %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#approved-items" role="tab" aria-selected="{% if tab_index == 0 %}true{% else %}false{% endif %}">
-                已审核 <span class="badge bg-success">{{ (approved_medical_records|length) + (approved_oral_images|length) }}</span>
+                已通过审核 <span class="badge bg-success">{{ (approved_medical_records|length) + (approved_facial_patients|length if approved_facial_patients is defined else 0) + (approved_intraoral_patients|length if approved_intraoral_patients is defined else 0) }}</span>
             </button>
         </li>
         {% set tab_index = tab_index + 1 %}
@@ -324,59 +324,110 @@
         <!-- 我的标注 -->
         <div class="tab-pane fade" id="my-annotated" role="tabpanel">
             <h6 class="mb-3"><i class="bi bi-file-medical text-primary"></i> 我标注的病历</h6>
+            <!-- DEBUG: my_medical_records存在={{ my_medical_records is defined }}, 长度={{ my_medical_records|length if my_medical_records is defined else 'N/A' }} -->
             <div class="row mb-4">
-                {% for record in my_medical_records %}
-                <div class="col-md-4 mb-3">
-                    <div class="card border-primary">
-                        <div class="card-body">
-                            <h5 class="card-title">
-                                <span class="badge bg-primary">病历</span>
-                                病历号: {{ record.patient.internal_record_id or '未填写' }}
-                            </h5>
-                            <p class="card-text small">
-                                标注时间: {{ record.updated_at|beijing_time('%m-%d %H:%M') }}
-                            </p>
-                            <a href="{{ url_for('main.annotate_medical_record', patient_id=record.patient.id) }}" class="btn btn-sm btn-primary">
-                                <i class="bi bi-pencil"></i> 查看/编辑
-                            </a>
+                {% if my_medical_records is defined and my_medical_records|length > 0 %}
+                    {% for record in my_medical_records %}
+                    <div class="col-md-4 mb-3">
+                        <div class="card border-primary">
+                            <div class="card-body">
+                                <h5 class="card-title">
+                                    <span class="badge bg-primary">病历</span>
+                                    病历号: {{ record.patient.internal_record_id or '未填写' }}
+                                </h5>
+                                <p class="card-text small">
+                                    标注时间: {{ record.updated_at|beijing_time('%m-%d %H:%M') }}
+                                </p>
+                                <a href="{{ url_for('main.annotate_medical_record', patient_id=record.patient.id) }}" class="btn btn-sm btn-primary">
+                                    <i class="bi bi-pencil"></i> 查看/编辑
+                                </a>
+                            </div>
                         </div>
                     </div>
-                </div>
+                    {% endfor %}
                 {% else %}
                 <div class="col-12">
                     <div class="alert alert-info">暂无病历标注记录</div>
                 </div>
-                {% endfor %}
+                {% endif %}
             </div>
             
-            <h6 class="mb-3"><i class="bi bi-image text-success"></i> 我标注的口腔图片</h6>
-            <div class="row">
-                {% for image in my_oral_images %}
-                <div class="col-md-4 mb-3">
-                    <div class="card border-success">
-                        <div class="card-body">
-                            <h5 class="card-title">
-                                <span class="badge bg-success">口腔图片</span>
-                                病历号: {{ image.patient.internal_record_id or '未填写' }}
-                            </h5>
-                            <div class="mb-2">
-                                <img src="{{ url_for('static', filename=image.image_path) }}" class="img-fluid" style="max-height: 120px;">
+            <h6 class="mb-3"><i class="bi bi-person-square text-info"></i> 我标注的面部图片（统一标注）</h6>
+            <!-- DEBUG: my_facial_patients存在={{ my_facial_patients is defined }}, 长度={{ my_facial_patients|length if my_facial_patients is defined else 'N/A' }} -->
+            <div class="row mb-4">
+                {% if my_facial_patients is defined and my_facial_patients|length > 0 %}
+                    {% for patient_group in my_facial_patients %}
+                    <div class="col-md-4 mb-3">
+                        <div class="card border-info">
+                            <div class="card-body">
+                                <h5 class="card-title">
+                                    <span class="badge bg-info">面部标注</span>
+                                    病历号: {{ patient_group.patient.internal_record_id or '未填写' }}
+                                </h5>
+                                <div class="mb-2">
+                                    <div class="row g-1">
+                                        {% for img in patient_group.images %}
+                                        <div class="col-4">
+                                            <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid rounded" style="max-height: 80px; object-fit: cover;" alt="{{ img.photo_type }}">
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                                <p class="card-text small">
+                                    图片数量: {{ patient_group.image_count }} 张<br>
+                                    标注时间: {{ patient_group.updated_at|beijing_time('%m-%d %H:%M') }}
+                                </p>
+                                <a href="{{ url_for('main.annotate_facial_unified', patient_id=patient_group.patient.id) }}" class="btn btn-sm btn-info">
+                                    <i class="bi bi-pencil"></i> 查看/编辑
+                                </a>
                             </div>
-                            <p class="card-text small">
-                                标注数量: {{ image.annotations|length }} 个<br>
-                                标注时间: {{ image.updated_at|beijing_time('%m-%d %H:%M') }}
-                            </p>
-                            <a href="{{ url_for('main.annotate_oral_image', patient_id=image.patient.id, image_id=image.id) }}" class="btn btn-sm btn-success">
-                                <i class="bi bi-pencil"></i> 查看/编辑
-                            </a>
                         </div>
                     </div>
-                </div>
+                    {% endfor %}
                 {% else %}
                 <div class="col-12">
-                    <div class="alert alert-info">暂无口腔图片标注记录</div>
+                    <div class="alert alert-info">暂无面部图片标注记录</div>
                 </div>
-                {% endfor %}
+                {% endif %}
+            </div>
+            
+            <h6 class="mb-3"><i class="bi bi-image text-success"></i> 我标注的口腔内图片（统一标注）</h6>
+            <!-- DEBUG: my_intraoral_patients存在={{ my_intraoral_patients is defined }}, 长度={{ my_intraoral_patients|length if my_intraoral_patients is defined else 'N/A' }} -->
+            <div class="row">
+                {% if my_intraoral_patients is defined and my_intraoral_patients|length > 0 %}
+                    {% for patient_group in my_intraoral_patients %}
+                    <div class="col-md-4 mb-3">
+                        <div class="card border-success">
+                            <div class="card-body">
+                                <h5 class="card-title">
+                                    <span class="badge bg-success">口腔内标注</span>
+                                    病历号: {{ patient_group.patient.internal_record_id or '未填写' }}
+                                </h5>
+                                <div class="mb-2">
+                                    <div class="row g-1">
+                                        {% for img in patient_group.images %}
+                                        <div class="col-4">
+                                            <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid rounded" style="max-height: 80px; object-fit: cover;" alt="口腔内图片">
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                                <p class="card-text small">
+                                    图片数量: {{ patient_group.image_count }} 张<br>
+                                    标注时间: {{ patient_group.updated_at|beijing_time('%m-%d %H:%M') }}
+                                </p>
+                                <a href="{{ url_for('main.annotate_oral_unified', patient_id=patient_group.patient.id) }}" class="btn btn-sm btn-success">
+                                    <i class="bi bi-pencil"></i> 查看/编辑
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                <div class="col-12">
+                    <div class="alert alert-info">暂无口腔内图片标注记录</div>
+                </div>
+                {% endif %}
             </div>
         </div>
         
@@ -387,91 +438,155 @@
                 <strong>以下标注未通过审核，请根据审核意见修改后重新提交</strong>
             </div>
             
-            <h6 class="mb-3"><i class="bi bi-file-medical text-danger"></i> 未通过审核的病历</h6>
+            <h6 class="mb-3"><i class="bi bi-file-medical text-danger"></i> 未通过审核的病历 
+                <span class="badge bg-danger">{{ rejected_medical_records|length }}</span>
+            </h6>
             <div class="row">
-                {% for record in rejected_medical_records %}
-                <div class="col-md-4 mb-3">
-                    <div class="card border-danger">
-                        <div class="card-body">
-                            <h5 class="card-title">
-                                <span class="badge bg-danger">审核未通过</span>
-                                病历号: {{ record.patient.internal_record_id or '未填写' }}
-                            </h5>
-                            <div class="mb-2">
-                                <img src="{{ url_for('static', filename=record.image_path) }}" class="img-fluid" style="max-height: 120px;">
-                            </div>
-                            <p class="card-text small">
-                                {% if record.reviewer %}
-                                审核人: {{ record.reviewer.username }}<br>
-                                {% endif %}
-                                审核时间: {{ record.reviewed_at|beijing_time('%m-%d %H:%M') }}<br>
-                                {% if record.review_notes %}
-                                <strong class="text-danger">驳回原因:</strong><br>
-                                <span class="text-danger">{{ record.review_notes }}</span>
-                                {% endif %}
-                            </p>
-                            <div class="d-grid gap-2">
-                                <a href="{{ url_for('main.annotate_medical_record', patient_id=record.patient.id) }}" class="btn btn-sm btn-danger">
-                                    <i class="bi bi-pencil-square"></i> 修改并重新提交
-                                </a>
-                                <a href="{{ url_for('main.view_patient', patient_id=record.patient.id) }}" class="btn btn-sm btn-outline-secondary">
-                                    <i class="bi bi-eye"></i> 查看详情
-                                </a>
+                {% if rejected_medical_records %}
+                    {% for record in rejected_medical_records %}
+                    <div class="col-md-4 mb-3">
+                        <div class="card border-danger">
+                            <div class="card-body">
+                                <h5 class="card-title">
+                                    <span class="badge bg-danger">审核未通过</span>
+                                    病历号: {{ record.patient.internal_record_id or '未填写' }}
+                                </h5>
+                                <div class="mb-2">
+                                    <img src="{{ url_for('static', filename=record.image_path) }}" class="img-fluid" style="max-height: 120px;">
+                                </div>
+                                <p class="card-text small">
+                                    {% if record.reviewer %}
+                                    审核人: {{ record.reviewer.username }}<br>
+                                    {% endif %}
+                                    审核时间: {{ record.reviewed_at|beijing_time('%m-%d %H:%M') if record.reviewed_at else '未知' }}<br>
+                                    {% if record.review_notes %}
+                                    <strong class="text-danger">驳回原因:</strong><br>
+                                    <span class="text-danger">{{ record.review_notes }}</span>
+                                    {% endif %}
+                                </p>
+                                <div class="d-grid gap-2">
+                                    <a href="{{ url_for('main.annotate_medical_record', patient_id=record.patient.id) }}" class="btn btn-sm btn-danger">
+                                        <i class="bi bi-pencil-square"></i> 修改并重新提交
+                                    </a>
+                                    <a href="{{ url_for('main.view_patient', patient_id=record.patient.id) }}" class="btn btn-sm btn-outline-secondary">
+                                        <i class="bi bi-eye"></i> 查看详情
+                                    </a>
+                                </div>
                             </div>
                         </div>
                     </div>
-                </div>
+                    {% endfor %}
                 {% else %}
                 <div class="col-12">
                     <div class="alert alert-success">
                         <i class="bi bi-check-circle"></i> 太棒了！暂无被驳回的病历
                     </div>
                 </div>
-                {% endfor %}
+                {% endif %}
             </div>
             
-            <h6 class="mb-3 mt-4"><i class="bi bi-image text-danger"></i> 未通过审核的口腔图片</h6>
-            <div class="row">
-                {% for image in rejected_oral_images %}
-                <div class="col-md-4 mb-3">
-                    <div class="card border-danger">
-                        <div class="card-body">
-                            <h5 class="card-title">
-                                <span class="badge bg-danger">审核未通过</span>
-                                病历号: {{ image.patient.internal_record_id or '未填写' }}
-                            </h5>
-                            <div class="mb-2">
-                                <img src="{{ url_for('static', filename=image.image_path) }}" class="img-fluid" style="max-height: 120px;">
-                            </div>
-                            <p class="card-text small">
-                                标注数量: {{ image.annotations|length }} 个<br>
-                                {% if image.reviewer %}
-                                审核人: {{ image.reviewer.username }}<br>
-                                {% endif %}
-                                审核时间: {{ image.reviewed_at|beijing_time('%m-%d %H:%M') }}<br>
-                                {% if image.review_notes %}
-                                <strong class="text-danger">驳回原因:</strong><br>
-                                <span class="text-danger">{{ image.review_notes }}</span>
-                                {% endif %}
-                            </p>
-                            <div class="d-grid gap-2">
-                                <a href="{{ url_for('main.annotate_oral_image', patient_id=image.patient.id, image_id=image.id) }}" class="btn btn-sm btn-danger">
-                                    <i class="bi bi-pencil-square"></i> 修改并重新提交
-                                </a>
-                                <a href="{{ url_for('main.view_patient', patient_id=image.patient.id) }}" class="btn btn-sm btn-outline-secondary">
-                                    <i class="bi bi-eye"></i> 查看详情
-                                </a>
+            <h6 class="mb-3 mt-4"><i class="bi bi-person-square text-danger"></i> 未通过审核的面部图片（统一标注）</h6>
+            <div class="row mb-4">
+                {% if rejected_facial_patients is defined and rejected_facial_patients|length > 0 %}
+                    {% for patient_group in rejected_facial_patients %}
+                    <div class="col-md-4 mb-3">
+                        <div class="card border-danger">
+                            <div class="card-body">
+                                <h5 class="card-title">
+                                    <span class="badge bg-danger">审核未通过</span>
+                                    病历号: {{ patient_group.patient.internal_record_id or '未填写' }}
+                                </h5>
+                                <div class="mb-2">
+                                    <div class="row g-1">
+                                        {% for img in patient_group.images %}
+                                        <div class="col-4">
+                                            <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid rounded" style="max-height: 80px; object-fit: cover;" alt="{{ img.photo_type }}">
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                                <p class="card-text small">
+                                    图片数量: {{ patient_group.image_count }} 张<br>
+                                    {% if patient_group.reviewer %}
+                                    审核人: {{ patient_group.reviewer.username }}<br>
+                                    {% endif %}
+                                    审核时间: {{ patient_group.reviewed_at|beijing_time('%m-%d %H:%M') if patient_group.reviewed_at else '未知' }}<br>
+                                    {% if patient_group.review_notes %}
+                                    <strong class="text-danger">驳回原因:</strong><br>
+                                    <span class="text-danger">{{ patient_group.review_notes }}</span>
+                                    {% endif %}
+                                </p>
+                                <div class="d-grid gap-2">
+                                    <a href="{{ url_for('main.annotate_facial_unified', patient_id=patient_group.patient.id) }}" class="btn btn-sm btn-danger">
+                                        <i class="bi bi-pencil-square"></i> 修改并重新提交
+                                    </a>
+                                    <a href="{{ url_for('main.view_patient', patient_id=patient_group.patient.id) }}" class="btn btn-sm btn-outline-secondary">
+                                        <i class="bi bi-eye"></i> 查看详情
+                                    </a>
+                                </div>
                             </div>
                         </div>
                     </div>
-                </div>
+                    {% endfor %}
                 {% else %}
                 <div class="col-12">
                     <div class="alert alert-success">
-                        <i class="bi bi-check-circle"></i> 太棒了！暂无被驳回的口腔图片
+                        <i class="bi bi-check-circle"></i> 太棒了！暂无被驳回的面部图片
                     </div>
                 </div>
-                {% endfor %}
+                {% endif %}
+            </div>
+            
+            <h6 class="mb-3"><i class="bi bi-image text-danger"></i> 未通过审核的口腔内图片（统一标注）</h6>
+            <div class="row">
+                {% if rejected_intraoral_patients is defined and rejected_intraoral_patients|length > 0 %}
+                    {% for patient_group in rejected_intraoral_patients %}
+                    <div class="col-md-4 mb-3">
+                        <div class="card border-danger">
+                            <div class="card-body">
+                                <h5 class="card-title">
+                                    <span class="badge bg-danger">审核未通过</span>
+                                    病历号: {{ patient_group.patient.internal_record_id or '未填写' }}
+                                </h5>
+                                <div class="mb-2">
+                                    <div class="row g-1">
+                                        {% for img in patient_group.images %}
+                                        <div class="col-4">
+                                            <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid rounded" style="max-height: 80px; object-fit: cover;" alt="口腔内图片">
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                                <p class="card-text small">
+                                    图片数量: {{ patient_group.image_count }} 张<br>
+                                    {% if patient_group.reviewer %}
+                                    审核人: {{ patient_group.reviewer.username }}<br>
+                                    {% endif %}
+                                    审核时间: {{ patient_group.reviewed_at|beijing_time('%m-%d %H:%M') if patient_group.reviewed_at else '未知' }}<br>
+                                    {% if patient_group.review_notes %}
+                                    <strong class="text-danger">驳回原因:</strong><br>
+                                    <span class="text-danger">{{ patient_group.review_notes }}</span>
+                                    {% endif %}
+                                </p>
+                                <div class="d-grid gap-2">
+                                    <a href="{{ url_for('main.annotate_oral_image_new', patient_id=patient_group.patient.id) }}" class="btn btn-sm btn-danger">
+                                        <i class="bi bi-pencil-square"></i> 修改并重新提交
+                                    </a>
+                                    <a href="{{ url_for('main.view_patient', patient_id=patient_group.patient.id) }}" class="btn btn-sm btn-outline-secondary">
+                                        <i class="bi bi-eye"></i> 查看详情
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                <div class="col-12">
+                    <div class="alert alert-success">
+                        <i class="bi bi-check-circle"></i> 太棒了！暂无被驳回的口腔内图片
+                    </div>
+                </div>
+                {% endif %}
             </div>
         </div>
         {% endif %}
@@ -484,12 +599,14 @@
                     <div class="card">
                         <div class="card-body">
                             <h5 class="card-title">
-                                {% if patient.status == 'pending' %}
-                                <span class="badge bg-warning">待标注</span>
+                                {% if patient.status == 'reviewed' %}
+                                <span class="badge bg-success">已审核通过</span>
+                                {% elif patient.status == 'completed' %}
+                                <span class="badge bg-primary">已完成标注</span>
                                 {% elif patient.status == 'in_progress' %}
                                 <span class="badge bg-info">标注中</span>
-                                {% elif patient.status == 'completed' %}
-                                <span class="badge bg-success">已完成</span>
+                                {% else %}
+                                <span class="badge bg-warning">待标注</span>
                                 {% endif %}
                                 病历号: {{ patient.internal_record_id or '未填写' }}
                             </h5>
@@ -519,105 +636,120 @@
         </div>
         {% endif %}
         
-        <!-- 已审核病历和图片 -->
+        <!-- 已通过审核 -->
         {% if current_user.role in ['annotator','admin'] %}
         <div class="tab-pane fade" id="approved-items" role="tabpanel">
-            <div class="row">
-                <!-- 已审核病历 -->
-                <div class="col-md-6 mb-4">
-                    <div class="card border-success">
-                        <div class="card-header bg-success text-white">
-                            <h5 class="mb-0"><i class="bi bi-file-medical"></i> 已审核 - 病历 <span class="badge bg-light text-dark">{{ approved_medical_records|length }}</span></h5>
-                        </div>
-                        <div class="card-body">
-                            {% if approved_medical_records %}
-                            <div style="max-height: 600px; overflow-y: auto;">
-                                <div class="row">
-                                    {% for record in approved_medical_records %}
-                                    <div class="col-12 mb-3">
-                                        <div class="card border-success">
-                                            <div class="card-body">
-                                                <h6 class="card-title">
-                                                    <span class="badge bg-success">✓ 已通过</span>
-                                                    病人 #{{ record.patient_id }}
-                                                </h6>
-                                                <p class="card-text small mb-2">
-                                                    {% if record.reviewer %}
-                                                    审核人：{{ record.reviewer.username }}<br>
-                                                    {% endif %}
-                                                    {% if record.reviewed_at %}
-                                                    审核时间：{{ record.reviewed_at|beijing_time }}<br>
-                                                    {% endif %}
-                                                    {% if record.review_notes %}
-                                                    <strong>备注：</strong>{{ record.review_notes }}
-                                                    {% endif %}
-                                                </p>
-                                                <a href="{{ url_for('main.view_patient', patient_id=record.patient_id) }}" class="btn btn-sm btn-success">
-                                                    <i class="bi bi-eye"></i> 查看详情
-                                                </a>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    {% endfor %}
-                                </div>
+            <h6 class="mb-3"><i class="bi bi-file-medical text-success"></i> 已通过审核的病历</h6>
+            <div class="row mb-4">
+                {% if approved_medical_records is defined and approved_medical_records|length > 0 %}
+                    {% for record in approved_medical_records %}
+                    <div class="col-md-4 mb-3">
+                        <div class="card border-success">
+                            <div class="card-body">
+                                <h5 class="card-title">
+                                    <span class="badge bg-success">✓ 已通过</span>
+                                    病历号: {{ record.patient.internal_record_id or '未填写' }}
+                                </h5>
+                                <p class="card-text small">
+                                    {% if record.reviewer %}
+                                    审核人: {{ record.reviewer.username }}<br>
+                                    {% endif %}
+                                    审核时间: {{ record.reviewed_at|beijing_time('%m-%d %H:%M') if record.reviewed_at else '未知' }}
+                                </p>
+                                <a href="{{ url_for('main.view_patient', patient_id=record.patient_id) }}" class="btn btn-sm btn-success">
+                                    <i class="bi bi-eye"></i> 查看详情
+                                </a>
                             </div>
-                            {% else %}
-                            <div class="text-center py-4">
-                                <i class="bi bi-file-medical fs-1 text-muted"></i>
-                                <p class="text-muted mt-2">暂无已审核的病历</p>
-                            </div>
-                            {% endif %}
                         </div>
                     </div>
-                </div>
-                
-                <!-- 已审核图片 -->
-                <div class="col-md-6 mb-4">
-                    <div class="card border-success">
-                        <div class="card-header bg-success text-white">
-                            <h5 class="mb-0"><i class="bi bi-images"></i> 已审核 - 口腔图片 <span class="badge bg-light text-dark">{{ approved_oral_images|length }}</span></h5>
-                        </div>
-                        <div class="card-body">
-                            {% if approved_oral_images %}
-                            <div style="max-height: 600px; overflow-y: auto;">
-                                <div class="row">
-                                    {% for image in approved_oral_images %}
-                                    <div class="col-12 mb-3">
-                                        <div class="card border-success">
-                                            <div class="card-body">
-                                                <h6 class="card-title">
-                                                    <span class="badge bg-success">✓ 已通过</span>
-                                                    病人 #{{ image.patient_id }} 图片 #{{ image.id }}
-                                                </h6>
-                                                <p class="card-text small mb-2">
-                                                    {% if image.reviewer %}
-                                                    审核人：{{ image.reviewer.username }}<br>
-                                                    {% endif %}
-                                                    {% if image.reviewed_at %}
-                                                    审核时间：{{ image.reviewed_at|beijing_time }}<br>
-                                                    {% endif %}
-                                                    {% if image.review_notes %}
-                                                    <strong>备注：</strong>{{ image.review_notes }}
-                                                    {% endif %}
-                                                </p>
-                                                <a href="{{ url_for('main.annotate_oral_image', patient_id=image.patient_id, image_id=image.id) }}" class="btn btn-sm btn-success">
-                                                    <i class="bi bi-eye"></i> 查看详情
-                                                </a>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    {% endfor %}
-                    </div>
-                </div>
+                    {% endfor %}
                 {% else %}
-                            <div class="text-center py-4">
-                                <i class="bi bi-images fs-1 text-muted"></i>
-                                <p class="text-muted mt-2">暂无已审核的口腔图片</p>
+                <div class="col-12">
+                    <div class="alert alert-info">暂无已通过审核的病历</div>
+                </div>
+                {% endif %}
+            </div>
+            
+            <h6 class="mb-3"><i class="bi bi-person-square text-success"></i> 已通过审核的面部图片（统一标注）</h6>
+            <div class="row mb-4">
+                {% if approved_facial_patients is defined and approved_facial_patients|length > 0 %}
+                    {% for patient_group in approved_facial_patients %}
+                    <div class="col-md-4 mb-3">
+                        <div class="card border-success">
+                            <div class="card-body">
+                                <h5 class="card-title">
+                                    <span class="badge bg-success">✓ 已通过</span>
+                                    病历号: {{ patient_group.patient.internal_record_id or '未填写' }}
+                                </h5>
+                                <div class="mb-2">
+                                    <div class="row g-1">
+                                        {% for img in patient_group.images %}
+                                        <div class="col-4">
+                                            <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid rounded" style="max-height: 80px; object-fit: cover;" alt="{{ img.photo_type }}">
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                                <p class="card-text small">
+                                    图片数量: {{ patient_group.image_count }} 张<br>
+                                    {% if patient_group.reviewer %}
+                                    审核人: {{ patient_group.reviewer.username }}<br>
+                                    {% endif %}
+                                    审核时间: {{ patient_group.reviewed_at|beijing_time('%m-%d %H:%M') if patient_group.reviewed_at else '未知' }}
+                                </p>
+                                <a href="{{ url_for('main.view_patient', patient_id=patient_group.patient.id) }}" class="btn btn-sm btn-success">
+                                    <i class="bi bi-eye"></i> 查看详情
+                                </a>
                             </div>
-                            {% endif %}
                         </div>
                     </div>
+                    {% endfor %}
+                {% else %}
+                <div class="col-12">
+                    <div class="alert alert-info">暂无已通过审核的面部图片</div>
                 </div>
+                {% endif %}
+            </div>
+            
+            <h6 class="mb-3"><i class="bi bi-image text-success"></i> 已通过审核的口腔内图片（统一标注）</h6>
+            <div class="row">
+                {% if approved_intraoral_patients is defined and approved_intraoral_patients|length > 0 %}
+                    {% for patient_group in approved_intraoral_patients %}
+                    <div class="col-md-4 mb-3">
+                        <div class="card border-success">
+                            <div class="card-body">
+                                <h5 class="card-title">
+                                    <span class="badge bg-success">✓ 已通过</span>
+                                    病历号: {{ patient_group.patient.internal_record_id or '未填写' }}
+                                </h5>
+                                <div class="mb-2">
+                                    <div class="row g-1">
+                                        {% for img in patient_group.images %}
+                                        <div class="col-4">
+                                            <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid rounded" style="max-height: 80px; object-fit: cover;" alt="口腔内图片">
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                                <p class="card-text small">
+                                    图片数量: {{ patient_group.image_count }} 张<br>
+                                    {% if patient_group.reviewer %}
+                                    审核人: {{ patient_group.reviewer.username }}<br>
+                                    {% endif %}
+                                    审核时间: {{ patient_group.reviewed_at|beijing_time('%m-%d %H:%M') if patient_group.reviewed_at else '未知' }}
+                                </p>
+                                <a href="{{ url_for('main.view_patient', patient_id=patient_group.patient.id) }}" class="btn btn-sm btn-success">
+                                    <i class="bi bi-eye"></i> 查看详情
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                <div class="col-12">
+                    <div class="alert alert-info">暂无已通过审核的口腔内图片</div>
+                </div>
+                {% endif %}
             </div>
         </div>
         {% endif %}
@@ -639,22 +771,19 @@ let dragStartCropX = 0, dragStartCropY = 0, dragStartCropW = 0, dragStartCropH =
 // 初始化图片预览和裁剪功能
 document.addEventListener('DOMContentLoaded', function() {
     console.log('[初始化] DOMContentLoaded 触发');
+    
+    // 只在元素存在时初始化（这些元素在"我的上传"标签页中）
     const medicalInput = document.getElementById('medical_images_input');
     const oralInput = document.getElementById('oral_images_input');
     const facialFrontalInput = document.getElementById('facial_frontal_input');
     const facialLateralInput = document.getElementById('facial_lateral_input');
     const facialSmileInput = document.getElementById('facial_smile_input');
     
-    console.log('[初始化] medicalInput:', medicalInput ? '找到' : '未找到');
-    console.log('[初始化] oralInput:', oralInput ? '找到' : '未找到');
-    
     if (medicalInput) {
         medicalInput.addEventListener('change', function(e) {
             console.log('[初始化] medicalInput change 事件触发');
             handleImagePreview(e, 'medical');
         });
-    } else {
-        console.error('[初始化] 未找到 medical_images_input');
     }
     
     if (oralInput) {
@@ -662,8 +791,6 @@ document.addEventListener('DOMContentLoaded', function() {
             console.log('[初始化] oralInput change 事件触发');
             handleImagePreview(e, 'oral');
         });
-    } else {
-        console.error('[初始化] 未找到 oral_images_input');
     }
     
     // 面部图片预览
@@ -1268,7 +1395,7 @@ function submitPatientForm(event) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 180000); // 3分钟超时（处理多张图片需要时间）
     
-    fetch('{{ url_for("main.create_patient") }}', {
+    fetch('{{ url_for("main.patient.create_patient") }}', {
         method: 'POST',
         body: formData,
         signal: controller.signal

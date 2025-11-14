@@ -217,7 +217,7 @@ $(document).ready(function() {
         saveUrl: '{{ url_for("main.save_facial_annotations", patient_id=patient.id, image_id=oral_image.id) }}',
         loadUrl: '{{ url_for("main.get_facial_annotations", patient_id=patient.id, image_id=oral_image.id) }}',
         completeUrl: '{{ url_for("main.complete_oral_image", patient_id=patient.id, image_id=oral_image.id) }}',
-        redirectUrl: '{{ url_for("main.view_patient", patient_id=patient.id) }}'
+        redirectUrl: '{{ url_for("main.patient.patients") }}'
     });
     
     // 保存按钮

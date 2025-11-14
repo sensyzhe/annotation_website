@@ -1,0 +1,341 @@
+{% extends "base.html" %}
+{% block title %}Bug反馈管理 - 管理后台{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2><i class="bi bi-bug"></i> Bug反馈管理</h2>
+        <a href="{{ url_for('main.admin_dashboard') }}" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left"></i> 返回管理后台
+        </a>
+    </div>
+    
+    <!-- 状态统计 -->
+    <div class="row mb-4">
+        <div class="col-md-2">
+            <div class="card text-center shadow-sm">
+                <div class="card-body">
+                    <h3 class="text-dark">{{ stats.all }}</h3>
+                    <p class="mb-0 small">全部</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2">
+            <div class="card text-center shadow-sm border-warning">
+                <div class="card-body">
+                    <h3 class="text-warning">{{ stats.pending }}</h3>
+                    <p class="mb-0 small">待处理</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2">
+            <div class="card text-center shadow-sm border-info">
+                <div class="card-body">
+                    <h3 class="text-info">{{ stats.processing }}</h3>
+                    <p class="mb-0 small">处理中</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2">
+            <div class="card text-center shadow-sm border-success">
+                <div class="card-body">
+                    <h3 class="text-success">{{ stats.resolved }}</h3>
+                    <p class="mb-0 small">已解决</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2">
+            <div class="card text-center shadow-sm border-secondary">
+                <div class="card-body">
+                    <h3 class="text-secondary">{{ stats.closed }}</h3>
+                    <p class="mb-0 small">已关闭</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 状态筛选 -->
+    <div class="card mb-4 shadow-sm">
+        <div class="card-body">
+            <ul class="nav nav-pills">
+                <li class="nav-item">
+                    <a class="nav-link {% if status_filter == 'all' %}active{% endif %}" href="{{ url_for('main.bug_reports', status='all') }}">
+                        全部 <span class="badge bg-secondary">{{ stats.all }}</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if status_filter == 'pending' %}active{% endif %}" href="{{ url_for('main.bug_reports', status='pending') }}">
+                        待处理 <span class="badge bg-warning">{{ stats.pending }}</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if status_filter == 'processing' %}active{% endif %}" href="{{ url_for('main.bug_reports', status='processing') }}">
+                        处理中 <span class="badge bg-info">{{ stats.processing }}</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if status_filter == 'resolved' %}active{% endif %}" href="{{ url_for('main.bug_reports', status='resolved') }}">
+                        已解决 <span class="badge bg-success">{{ stats.resolved }}</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if status_filter == 'closed' %}active{% endif %}" href="{{ url_for('main.bug_reports', status='closed') }}">
+                        已关闭 <span class="badge bg-secondary">{{ stats.closed }}</span>
+                    </a>
+                </li>
+            </ul>
+        </div>
+    </div>
+    
+    <!-- Bug反馈列表 -->
+    <div class="card shadow-sm">
+        <div class="card-body">
+            {% if bug_reports %}
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>标题</th>
+                            <th>反馈者</th>
+                            <th>页面位置</th>
+                            <th>状态</th>
+                            <th>提交时间</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for bug in bug_reports %}
+                        <tr>
+                            <td>#{{ bug.id }}</td>
+                            <td>
+                                <strong>{{ bug.title }}</strong>
+                                {% if bug.screenshot_path %}
+                                <i class="bi bi-image text-info" title="有截图"></i>
+                                {% endif %}
+                            </td>
+                            <td>{{ bug.reporter.username }}</td>
+                            <td>
+                                <a href="{{ bug.page_url }}" target="_blank" class="text-decoration-none">
+                                    <i class="bi bi-link-45deg"></i> 查看页面
+                                </a>
+                            </td>
+                            <td>
+                                {% if bug.status == 'pending' %}
+                                <span class="badge bg-warning">待处理</span>
+                                {% elif bug.status == 'processing' %}
+                                <span class="badge bg-info">处理中</span>
+                                {% elif bug.status == 'resolved' %}
+                                <span class="badge bg-success">已解决</span>
+                                {% elif bug.status == 'closed' %}
+                                <span class="badge bg-secondary">已关闭</span>
+                                {% endif %}
+                            </td>
+                            <td>{{ bug.created_at|beijing_time('%Y-%m-%d %H:%M') }}</td>
+                            <td>
+                                <button class="btn btn-sm btn-primary" onclick="viewBugDetail({{ bug.id }})">
+                                    <i class="bi bi-eye"></i> 查看详情
+                                </button>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            
+            <!-- 分页 -->
+            {% if pagination.pages > 1 %}
+            <nav aria-label="Page navigation">
+                <ul class="pagination justify-content-center">
+                    {% if pagination.has_prev %}
+                    <li class="page-item">
+                        <a class="page-link" href="{{ url_for('main.bug_reports', status=status_filter, page=pagination.prev_num) }}">上一页</a>
+                    </li>
+                    {% endif %}
+                    
+                    {% for page_num in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+                        {% if page_num %}
+                            {% if page_num == pagination.page %}
+                            <li class="page-item active">
+                                <span class="page-link">{{ page_num }}</span>
+                            </li>
+                            {% else %}
+                            <li class="page-item">
+                                <a class="page-link" href="{{ url_for('main.bug_reports', status=status_filter, page=page_num) }}">{{ page_num }}</a>
+                            </li>
+                            {% endif %}
+                        {% else %}
+                            <li class="page-item disabled">
+                                <span class="page-link">...</span>
+                            </li>
+                        {% endif %}
+                    {% endfor %}
+                    
+                    {% if pagination.has_next %}
+                    <li class="page-item">
+                        <a class="page-link" href="{{ url_for('main.bug_reports', status=status_filter, page=pagination.next_num) }}">下一页</a>
+                    </li>
+                    {% endif %}
+                </ul>
+            </nav>
+            {% endif %}
+            {% else %}
+            <div class="alert alert-info text-center">
+                <i class="bi bi-info-circle"></i> 暂无Bug反馈记录
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Bug详情模态框 -->
+<div class="modal fade" id="bugDetailModal" tabindex="-1" aria-labelledby="bugDetailModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title" id="bugDetailModalLabel">
+                    <i class="bi bi-bug"></i> Bug反馈详情
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="bugDetailContent">
+                <!-- 动态加载内容 -->
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function viewBugDetail(bugId) {
+    fetch(`/annotation/admin/bug_report/${bugId}/detail`)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error('HTTP ' + response.status);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data.success) {
+                const bug = data.bug;
+                let html = `
+                    <div class="mb-3">
+                        <h6>标题</h6>
+                        <p class="border-bottom pb-2">${escapeHtml(bug.title)}</p>
+                    </div>
+                    <div class="mb-3">
+                        <h6>详细描述</h6>
+                        <p class="border-bottom pb-2" style="white-space: pre-wrap;">${escapeHtml(bug.description)}</p>
+                    </div>
+                    <div class="mb-3">
+                        <h6>页面位置</h6>
+                        <p class="border-bottom pb-2">
+                            <a href="${escapeHtml(bug.page_url)}" target="_blank" class="text-decoration-none">
+                                <i class="bi bi-link-45deg"></i> ${escapeHtml(bug.page_url)}
+                            </a>
+                        </p>
+                    </div>
+                    <div class="mb-3">
+                        <h6>反馈者</h6>
+                        <p class="border-bottom pb-2">${escapeHtml(bug.reporter)}</p>
+                    </div>
+                    <div class="mb-3">
+                        <h6>提交时间</h6>
+                        <p class="border-bottom pb-2">${bug.created_at}</p>
+                    </div>
+                `;
+                
+                if (bug.screenshot_path) {
+                    html += `
+                        <div class="mb-3">
+                            <h6>截图</h6>
+                            <img src="/static/${escapeHtml(bug.screenshot_path)}" class="img-fluid rounded border" alt="Bug截图">
+                        </div>
+                    `;
+                }
+                
+                html += `
+                    <div class="mb-3">
+                        <h6>状态</h6>
+                        <select class="form-select" id="bugStatusSelect">
+                            <option value="pending" ${bug.status === 'pending' ? 'selected' : ''}>待处理</option>
+                            <option value="processing" ${bug.status === 'processing' ? 'selected' : ''}>处理中</option>
+                            <option value="resolved" ${bug.status === 'resolved' ? 'selected' : ''}>已解决</option>
+                            <option value="closed" ${bug.status === 'closed' ? 'selected' : ''}>已关闭</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <h6>管理员备注</h6>
+                        <textarea class="form-control" id="adminNotes" rows="3" placeholder="添加处理备注...">${bug.admin_notes || ''}</textarea>
+                    </div>
+                `;
+                
+                document.getElementById('bugDetailContent').innerHTML = html;
+                
+                // 添加保存按钮
+                const footer = document.createElement('div');
+                footer.className = 'modal-footer';
+                footer.innerHTML = `
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+                    <button type="button" class="btn btn-primary" onclick="updateBugStatus(${bugId})">
+                        <i class="bi bi-save"></i> 保存更改
+                    </button>
+                `;
+                document.getElementById('bugDetailContent').appendChild(footer);
+                
+                const modal = new bootstrap.Modal(document.getElementById('bugDetailModal'));
+                modal.show();
+            } else {
+                alert('加载失败：' + (data.message || '未知错误'));
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            alert('加载失败，请稍后重试');
+        });
+}
+
+function updateBugStatus(bugId) {
+    const status = document.getElementById('bugStatusSelect').value;
+    const adminNotes = document.getElementById('adminNotes').value;
+    
+    fetch(`/annotation/admin/bug_report/${bugId}/update`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            status: status,
+            admin_notes: adminNotes
+        })
+    })
+    .then(response => {
+        if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+        }
+        return response.json();
+    })
+    .then(data => {
+        if (data.success) {
+            alert('更新成功！');
+            location.reload();
+        } else {
+            alert('更新失败：' + (data.message || '未知错误'));
+        }
+    })
+    .catch(error => {
+        console.error('Error:', error);
+        alert('更新失败，请稍后重试');
+    });
+}
+
+function escapeHtml(text) {
+    if (!text) return '';
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+</script>
+{% endblock %}
+

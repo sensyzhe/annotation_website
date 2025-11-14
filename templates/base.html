@@ -24,7 +24,7 @@
                     {# 上传者和标注者：进入病人管理 #}
                     {% if current_user.role in ['uploader', 'annotator', 'admin'] %}
                     <li class="nav-item">
-                        <a class="nav-link" href="{{ url_for('main.patients') }}">
+                        <a class="nav-link" href="{{ url_for('main.patient.patients') }}">
                             <i class="bi bi-people"></i> 病人管理
                         </a>
                     </li>
@@ -40,6 +40,11 @@
                     {% endif %}
                 </ul>
                 <ul class="navbar-nav">
+                    <li class="nav-item">
+                        <button class="btn btn-outline-light btn-sm me-2" type="button" data-bs-toggle="modal" data-bs-target="#bugReportModal" title="反馈Bug">
+                            <i class="bi bi-bug"></i> Bug反馈
+                        </button>
+                    </li>
                     <li class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle" href="#" id="userDropdown" role="button" data-bs-toggle="dropdown">
                             <i class="bi bi-person-circle"></i> {{ current_user.username }}
@@ -86,8 +91,125 @@
         {% block content %}{% endblock %}
     </div>
 
+    <!-- Bug反馈模态框 -->
+    <div class="modal fade" id="bugReportModal" tabindex="-1" aria-labelledby="bugReportModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title" id="bugReportModalLabel">
+                        <i class="bi bi-bug"></i> Bug反馈
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form id="bugReportForm" enctype="multipart/form-data">
+                    <div class="modal-body">
+                        <div class="alert alert-info">
+                            <i class="bi bi-info-circle"></i> 请详细描述您遇到的问题，包括操作步骤和预期结果。系统会自动记录当前页面位置。
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="bugTitle" class="form-label">标题 <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" id="bugTitle" name="title" required placeholder="简要描述问题">
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="bugDescription" class="form-label">详细描述 <span class="text-danger">*</span></label>
+                            <textarea class="form-control" id="bugDescription" name="description" rows="5" required placeholder="请详细描述：&#10;1. 操作步骤&#10;2. 遇到的问题&#10;3. 预期结果&#10;4. 实际结果"></textarea>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label for="bugScreenshot" class="form-label">截图（选填）</label>
+                            <input type="file" class="form-control" id="bugScreenshot" name="screenshot" accept="image/*">
+                            <small class="form-text text-muted">支持 JPG、PNG 格式，最大 5MB</small>
+                            <div id="screenshotPreview" class="mt-2" style="display: none;">
+                                <img id="previewImage" src="" alt="预览" class="img-thumbnail" style="max-width: 300px; max-height: 300px;">
+                                <button type="button" class="btn btn-sm btn-danger mt-2" onclick="clearScreenshot()">
+                                    <i class="bi bi-x-circle"></i> 清除
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <input type="hidden" id="bugPageUrl" name="page_url">
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                        <button type="submit" class="btn btn-danger">
+                            <i class="bi bi-send"></i> 提交反馈
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+    // 记录当前页面URL
+    document.addEventListener('DOMContentLoaded', function() {
+        document.getElementById('bugPageUrl').value = window.location.href;
+    });
+    
+    // 截图预览
+    document.getElementById('bugScreenshot').addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        if (file) {
+            if (file.size > 5 * 1024 * 1024) {
+                alert('图片大小不能超过 5MB');
+                e.target.value = '';
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                document.getElementById('previewImage').src = e.target.result;
+                document.getElementById('screenshotPreview').style.display = 'block';
+            };
+            reader.readAsDataURL(file);
+        }
+    });
+    
+    function clearScreenshot() {
+        document.getElementById('bugScreenshot').value = '';
+        document.getElementById('screenshotPreview').style.display = 'none';
+    }
+    
+    // 提交Bug反馈
+    document.getElementById('bugReportForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+        
+        const formData = new FormData(this);
+        const submitBtn = this.querySelector('button[type="submit"]');
+        const originalText = submitBtn.innerHTML;
+        
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>提交中...';
+        
+        fetch('{{ url_for("main.submit_bug_report") }}', {
+            method: 'POST',
+            body: formData
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                alert('反馈提交成功！感谢您的反馈。');
+                const modal = bootstrap.Modal.getInstance(document.getElementById('bugReportModal'));
+                modal.hide();
+                document.getElementById('bugReportForm').reset();
+                document.getElementById('screenshotPreview').style.display = 'none';
+            } else {
+                alert('提交失败：' + (data.message || '未知错误'));
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            alert('提交失败，请稍后重试');
+        })
+        .finally(() => {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = originalText;
+        });
+    });
+    </script>
     {% block extra_js %}{% endblock %}
 </body>
 </html>
