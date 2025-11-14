@@ -1983,7 +1983,7 @@ def export_data():
         export_types = request.form.getlist('export_types')
     else:
         # GET请求，默认导出所有类型
-        export_types = ['medical_record', 'intraoral', 'facial', 'annotations', 'reports']
+        export_types = ['medical_record', 'intraoral', 'facial', 'annotations', 'reports', 'images']
     
     # 如果没有选择任何类型，返回错误
     if not export_types:
@@ -2076,82 +2076,106 @@ def export_data():
             json_content = generate_json_report(approved_patients, export_types=export_types)
             zf.writestr('annotation_data.json', json_content.encode('utf-8'))
         
-        # 复制图片文件
-        # 获取项目根目录（static文件夹所在目录）
-        # __file__ 是 app/routes/routes.py，需要向上3级到项目根目录
-        basedir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
-        static_dir = os.path.join(basedir, 'static')
-        print(f"[导出] 项目根目录: {basedir}")
-        print(f"[导出] static目录: {static_dir}")
+        # 复制图片文件（只有当选择了"images"选项时才导出PNG图片文件）
+        export_images = 'images' in export_types
+        print(f"[导出] 是否导出图片文件: {export_images}")
         
-        for patient in approved_patients:
-            patient_folder = f"patient_{patient.internal_record_id or patient.id}/"
+        if export_images:
+            # 获取项目根目录（static文件夹所在目录）
+            # __file__ 是 app/routes/routes.py，需要向上3级到项目根目录
+            basedir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+            static_dir = os.path.join(basedir, 'static')
+            print(f"[导出] 项目根目录: {basedir}")
+            print(f"[导出] static目录: {static_dir}")
             
-            # 病历图片（支持多张）
-            if patient.medical_record:
-                # 使用images关系获取所有病历图片
-                if patient.medical_record.images:
-                    for idx, record_image in enumerate(sorted(patient.medical_record.images, key=lambda x: x.image_order)):
-                        # image_path格式: uploads/medical_records/filename.png
-                        img_path = os.path.join(static_dir, record_image.image_path)
+            for patient in approved_patients:
+                patient_folder = f"patient_{patient.internal_record_id or patient.id}/"
+                
+                # 病历图片（支持多张）
+                if patient.medical_record and 'medical_record' in export_types:
+                    # 使用images关系获取所有病历图片
+                    if patient.medical_record.images:
+                        for idx, record_image in enumerate(sorted(patient.medical_record.images, key=lambda x: x.image_order)):
+                            # image_path格式: uploads/medical_records/filename.png
+                            img_path = os.path.join(static_dir, record_image.image_path)
+                            if os.path.exists(img_path):
+                                # 获取文件扩展名
+                                ext = os.path.splitext(img_path)[1] or '.jpg'
+                                zf.write(img_path, patient_folder + f'medical_record_{idx+1}{ext}')
+                                print(f"[导出] 已添加病历图片: {img_path} -> {patient_folder}medical_record_{idx+1}{ext}")
+                            else:
+                                print(f"[导出] 警告: 病历图片不存在: {img_path}")
+                    # 兼容旧数据：如果有image_path但没有images
+                    elif patient.medical_record.image_path:
+                        img_path = os.path.join(static_dir, patient.medical_record.image_path)
+                        if os.path.exists(img_path):
+                            ext = os.path.splitext(img_path)[1] or '.jpg'
+                            zf.write(img_path, patient_folder + f'medical_record{ext}')
+                            print(f"[导出] 已添加病历图片: {img_path} -> {patient_folder}medical_record{ext}")
+                        else:
+                            print(f"[导出] 警告: 病历图片不存在: {img_path}")
+                
+                # 口腔图片（包括口腔内和面部图片）
+                for idx, oral_image in enumerate(patient.oral_images):
+                    # 检查是否应该导出此图片
+                    should_export_image = False
+                    if oral_image.image_type == 'facial' and 'facial' in export_types:
+                        should_export_image = True
+                    elif (oral_image.image_type == 'intraoral' or oral_image.image_type is None) and 'intraoral' in export_types:
+                        should_export_image = True
+                    
+                    if should_export_image:
+                        # image_path格式: uploads/oral_images/filename.png 或 uploads/facial_images/filename.png
+                        img_path = os.path.join(static_dir, oral_image.image_path)
                         if os.path.exists(img_path):
                             # 获取文件扩展名
                             ext = os.path.splitext(img_path)[1] or '.jpg'
-                            zf.write(img_path, patient_folder + f'medical_record_{idx+1}{ext}')
-                            print(f"[导出] 已添加病历图片: {img_path} -> {patient_folder}medical_record_{idx+1}{ext}")
+                            # 根据图片类型命名
+                            if oral_image.image_type == 'facial':
+                                zf.write(img_path, patient_folder + f'facial_image_{idx+1}{ext}')
+                                print(f"[导出] 已添加面部图片: {img_path} -> {patient_folder}facial_image_{idx+1}{ext}")
+                            else:
+                                zf.write(img_path, patient_folder + f'oral_image_{idx+1}{ext}')
+                                print(f"[导出] 已添加口腔图片: {img_path} -> {patient_folder}oral_image_{idx+1}{ext}")
                         else:
-                            print(f"[导出] 警告: 病历图片不存在: {img_path}")
-                # 兼容旧数据：如果有image_path但没有images
-                elif patient.medical_record.image_path:
-                    img_path = os.path.join(static_dir, patient.medical_record.image_path)
-                    if os.path.exists(img_path):
-                        ext = os.path.splitext(img_path)[1] or '.jpg'
-                        zf.write(img_path, patient_folder + f'medical_record{ext}')
-                        print(f"[导出] 已添加病历图片: {img_path} -> {patient_folder}medical_record{ext}")
-                    else:
-                        print(f"[导出] 警告: 病历图片不存在: {img_path}")
-            
-            # 口腔图片（包括口腔内和面部图片）
-            for idx, oral_image in enumerate(patient.oral_images):
-                # image_path格式: uploads/oral_images/filename.png 或 uploads/facial_images/filename.png
-                img_path = os.path.join(static_dir, oral_image.image_path)
-                if os.path.exists(img_path):
-                    # 获取文件扩展名
-                    ext = os.path.splitext(img_path)[1] or '.jpg'
-                    # 根据图片类型命名
-                    if oral_image.image_type == 'facial':
-                        zf.write(img_path, patient_folder + f'facial_image_{idx+1}{ext}')
-                        print(f"[导出] 已添加面部图片: {img_path} -> {patient_folder}facial_image_{idx+1}{ext}")
-                    else:
-                        zf.write(img_path, patient_folder + f'oral_image_{idx+1}{ext}')
-                        print(f"[导出] 已添加口腔图片: {img_path} -> {patient_folder}oral_image_{idx+1}{ext}")
-                else:
-                    print(f"[导出] 警告: 图片不存在: {img_path}")
+                            print(f"[导出] 警告: 图片不存在: {img_path}")
+        
+        # 导出标注信息JSON文件（如果选择了annotations选项）
+        if 'annotations' in export_types:
+            for patient in approved_patients:
+                patient_folder = f"patient_{patient.internal_record_id or patient.id}/"
                 
-                # 标注信息（曲线/多边形格式）
-                if oral_image.annotations:
-                    annotations_list = []
-                    for ann in oral_image.annotations:
-                        ann_data = {
-                            'annotation_type': ann.annotation_type,
-                            'tooth_position': ann.tooth_position,
-                            'color': ann.color,
-                            'points': json.loads(ann.points) if ann.points else [],  # 点序列数组
-                            'notes': ann.notes or ''
-                        }
-                        # 解析attributes JSON
-                        if ann.attributes:
-                            try:
-                                attrs = json.loads(ann.attributes)
-                                ann_data['attributes'] = attrs
-                            except (json.JSONDecodeError, TypeError):
-                                ann_data['attributes'] = {}
-                        else:
-                            ann_data['attributes'] = {}
-                        annotations_list.append(ann_data)
+                for idx, oral_image in enumerate(patient.oral_images):
+                    # 检查是否应该导出此图片的标注
+                    should_export_annotation = False
+                    if oral_image.image_type == 'facial' and 'facial' in export_types:
+                        should_export_annotation = True
+                    elif (oral_image.image_type == 'intraoral' or oral_image.image_type is None) and 'intraoral' in export_types:
+                        should_export_annotation = True
                     
-                    annotations_json = json.dumps(annotations_list, ensure_ascii=False, indent=2)
-                    zf.writestr(patient_folder + f'oral_image_{idx+1}_annotations.json', annotations_json.encode('utf-8'))
+                    if should_export_annotation and oral_image.annotations:
+                        annotations_list = []
+                        for ann in oral_image.annotations:
+                            ann_data = {
+                                'annotation_type': ann.annotation_type,
+                                'tooth_position': ann.tooth_position,
+                                'color': ann.color,
+                                'points': json.loads(ann.points) if ann.points else [],  # 点序列数组
+                                'notes': ann.notes or ''
+                            }
+                            # 解析attributes JSON
+                            if ann.attributes:
+                                try:
+                                    attrs = json.loads(ann.attributes)
+                                    ann_data['attributes'] = attrs
+                                except (json.JSONDecodeError, TypeError):
+                                    ann_data['attributes'] = {}
+                            else:
+                                ann_data['attributes'] = {}
+                            annotations_list.append(ann_data)
+                        
+                        annotations_json = json.dumps(annotations_list, ensure_ascii=False, indent=2)
+                        zf.writestr(patient_folder + f'oral_image_{idx+1}_annotations.json', annotations_json.encode('utf-8'))
     
     memory_file.seek(0)
     

@@ -276,12 +276,28 @@ function viewBugDetail(bugId) {
                 // 添加保存按钮
                 const footer = document.createElement('div');
                 footer.className = 'modal-footer';
-                footer.innerHTML = `
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
-                    <button type="button" class="btn btn-primary" onclick="updateBugStatus(${bugId})">
-                        <i class="bi bi-save"></i> 保存更改
-                    </button>
-                `;
+                const copyBtn = document.createElement('button');
+                copyBtn.type = 'button';
+                copyBtn.className = 'btn btn-info';
+                copyBtn.title = '复制反馈信息';
+                copyBtn.innerHTML = '<i class="bi bi-clipboard"></i> 一键复制';
+                copyBtn.onclick = function() { copyBugInfo(bugId, this); };
+                
+                const closeBtn = document.createElement('button');
+                closeBtn.type = 'button';
+                closeBtn.className = 'btn btn-secondary';
+                closeBtn.setAttribute('data-bs-dismiss', 'modal');
+                closeBtn.textContent = '关闭';
+                
+                const saveBtn = document.createElement('button');
+                saveBtn.type = 'button';
+                saveBtn.className = 'btn btn-primary';
+                saveBtn.innerHTML = '<i class="bi bi-save"></i> 保存更改';
+                saveBtn.onclick = function() { updateBugStatus(bugId); };
+                
+                footer.appendChild(copyBtn);
+                footer.appendChild(closeBtn);
+                footer.appendChild(saveBtn);
                 document.getElementById('bugDetailContent').appendChild(footer);
                 
                 const modal = new bootstrap.Modal(document.getElementById('bugDetailModal'));
@@ -335,6 +351,255 @@ function escapeHtml(text) {
     const div = document.createElement('div');
     div.textContent = text;
     return div.innerHTML;
+}
+
+function copyBugInfo(bugId, btnElement) {
+    // 保存按钮引用
+    const btn = btnElement || document.querySelector(`button[onclick*="copyBugInfo(${bugId}"]`);
+    
+    // 显示加载状态
+    if (btn) {
+        const originalHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 复制中...';
+    }
+    
+    // 从API获取完整信息以确保准确性
+    fetch(`/annotation/admin/bug_report/${bugId}/detail`)
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                const bug = data.bug;
+                // 格式化反馈信息
+                let text = `Bug反馈 #${bug.id}\n`;
+                text += `==================\n\n`;
+                text += `标题：${bug.title}\n\n`;
+                text += `详细描述：\n${bug.description}\n\n`;
+                text += `页面位置：${bug.page_url}\n\n`;
+                text += `反馈者：${bug.reporter}\n\n`;
+                text += `提交时间：${bug.created_at}\n\n`;
+                text += `状态：${getStatusText(bug.status)}\n\n`;
+                if (bug.admin_notes) {
+                    text += `管理员备注：${bug.admin_notes}\n\n`;
+                }
+                if (bug.screenshot_path) {
+                    text += `截图路径：${bug.screenshot_path}\n\n`;
+                }
+                text += `==================`;
+                
+                // 执行复制操作
+                copyToClipboard(text, btn);
+            } else {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="bi bi-clipboard"></i> 一键复制';
+                }
+                alert('获取反馈信息失败：' + (data.message || '未知错误'));
+            }
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-clipboard"></i> 一键复制';
+            }
+            alert('获取反馈信息失败');
+        });
+}
+
+// 复制到剪贴板的函数
+function copyToClipboard(text, btn) {
+    // 复制到剪贴板的辅助函数
+    function showSuccess() {
+        if (btn) {
+            btn.disabled = false;
+            const originalHtml = '<i class="bi bi-clipboard"></i> 一键复制';
+            btn.innerHTML = '<i class="bi bi-check-circle"></i> 已复制';
+            btn.classList.remove('btn-info');
+            btn.classList.add('btn-success');
+            setTimeout(() => {
+                btn.innerHTML = originalHtml;
+                btn.classList.remove('btn-success');
+                btn.classList.add('btn-info');
+            }, 2000);
+        } else {
+            alert('反馈信息已复制到剪贴板！');
+        }
+    }
+    
+    function showError(textToCopy) {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-clipboard"></i> 一键复制';
+        }
+        // 显示一个模态框让用户手动复制
+        showCopyModal(textToCopy);
+    }
+    
+    function showCopyModal(text) {
+        // 创建模态框
+        const modal = document.createElement('div');
+        modal.className = 'modal fade';
+        modal.setAttribute('tabindex', '-1');
+        modal.innerHTML = `
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">请手动复制以下文本</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <textarea class="form-control" rows="15" readonly style="font-family: monospace; font-size: 12px;">${escapeHtml(text)}</textarea>
+                        <div class="mt-2">
+                            <button class="btn btn-primary btn-sm" onclick="selectAndCopy(this)">
+                                <i class="bi bi-clipboard"></i> 选中并复制
+                            </button>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+        const bsModal = new bootstrap.Modal(modal);
+        bsModal.show();
+        
+        // 模态框关闭后移除
+        modal.addEventListener('hidden.bs.modal', () => {
+            document.body.removeChild(modal);
+        });
+        
+        // 自动选中文本
+        setTimeout(() => {
+            const textarea = modal.querySelector('textarea');
+            if (textarea) {
+                textarea.select();
+            }
+        }, 300);
+    }
+    
+    // 选中并复制函数
+    window.selectAndCopy = function(btn) {
+        const textarea = btn.closest('.modal-body').querySelector('textarea');
+        if (textarea) {
+            textarea.select();
+            textarea.setSelectionRange(0, textarea.value.length);
+            try {
+                const successful = document.execCommand('copy');
+                if (successful) {
+                    btn.innerHTML = '<i class="bi bi-check-circle"></i> 已复制';
+                    btn.classList.remove('btn-primary');
+                    btn.classList.add('btn-success');
+                    setTimeout(() => {
+                        btn.innerHTML = '<i class="bi bi-clipboard"></i> 选中并复制';
+                        btn.classList.remove('btn-success');
+                        btn.classList.add('btn-primary');
+                    }, 2000);
+                } else {
+                    alert('复制失败，请手动复制（Ctrl+C 或 Cmd+C）');
+                }
+            } catch (err) {
+                alert('复制失败，请手动复制（Ctrl+C 或 Cmd+C）');
+            }
+        }
+    };
+    
+    // 优先使用现代 Clipboard API（需要用户手势上下文）
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        // 使用 Promise 确保在用户手势上下文中
+        Promise.resolve().then(() => {
+            return navigator.clipboard.writeText(text);
+        }).then(() => {
+            showSuccess();
+        }).catch(err => {
+            console.error('Clipboard API 复制失败:', err);
+            // 降级到 execCommand
+            fallbackCopy(text, btn, showSuccess, () => showError(text));
+        });
+    } else {
+        // 直接使用降级方案
+        fallbackCopy(text, btn, showSuccess, () => showError(text));
+    }
+}
+
+// 降级复制方案（使用 execCommand）
+function fallbackCopy(textToCopy, btn, onSuccess, onError) {
+    // 创建一个临时的 textarea 元素
+    const textarea = document.createElement('textarea');
+    textarea.value = textToCopy;
+    // 设置样式使其不可见但可选中
+    textarea.style.position = 'fixed';
+    textarea.style.left = '0';
+    textarea.style.top = '0';
+    textarea.style.width = '2em';
+    textarea.style.height = '2em';
+    textarea.style.padding = '0';
+    textarea.style.border = 'none';
+    textarea.style.outline = 'none';
+    textarea.style.boxShadow = 'none';
+    textarea.style.background = 'transparent';
+    textarea.style.opacity = '0';
+    textarea.style.zIndex = '-9999';
+    textarea.readOnly = true;
+    textarea.setAttribute('aria-hidden', 'true');
+    
+    document.body.appendChild(textarea);
+    
+    // 使用 setTimeout 确保 DOM 更新完成
+    setTimeout(() => {
+        try {
+            // 选中文本
+            if (document.selection) {
+                // IE 浏览器
+                const range = document.body.createTextRange();
+                range.moveToElementText(textarea);
+                range.select();
+            } else if (window.getSelection) {
+                // 现代浏览器
+                textarea.select();
+                textarea.setSelectionRange(0, textToCopy.length);
+            }
+            
+            // 尝试复制
+            const successful = document.execCommand('copy');
+            if (successful) {
+                onSuccess();
+            } else {
+                console.error('execCommand 返回 false');
+                // 尝试另一种方法：直接选中并复制
+                textarea.focus();
+                textarea.select();
+                const successful2 = document.execCommand('copy');
+                if (successful2) {
+                    onSuccess();
+                } else {
+                    onError();
+                }
+            }
+        } catch (err) {
+            console.error('execCommand 复制失败:', err);
+            onError();
+        } finally {
+            // 清理
+            setTimeout(() => {
+                if (textarea.parentNode) {
+                    document.body.removeChild(textarea);
+                }
+            }, 100);
+        }
+    }, 10);
+}
+
+function getStatusText(status) {
+    const statusMap = {
+        'pending': '待处理',
+        'processing': '处理中',
+        'resolved': '已解决',
+        'closed': '已关闭'
+    };
+    return statusMap[status] || status;
 }
 </script>
 {% endblock %}
