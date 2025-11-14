@@ -149,15 +149,96 @@
             <h5 class="mb-0"><i class="bi bi-download"></i> 导出数据</h5>
         </div>
         <div class="card-body">
-            <p>导出所有已完成标注的病人数据（包含病历、口腔图片和标注信息）</p>
-            <a href="{{ url_for('main.export_data') }}" class="btn btn-success">
-                <i class="bi bi-download"></i> 导出所有已完成数据（ZIP格式）
-            </a>
+            <p>导出所有已完成标注的病人数据，可选择导出内容：</p>
+            
+            <form id="exportForm" method="POST" action="{{ url_for('main.export_data') }}">
+                <div class="mb-3">
+                    <label class="form-label"><strong>选择要导出的数据类型：</strong></label>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="export_types" value="medical_record" id="export_medical" checked>
+                        <label class="form-check-label" for="export_medical">
+                            <i class="bi bi-file-text"></i> 病历数据
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="export_types" value="intraoral" id="export_intraoral" checked>
+                        <label class="form-check-label" for="export_intraoral">
+                            <i class="bi bi-image"></i> 口腔内图片
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="export_types" value="facial" id="export_facial" checked>
+                        <label class="form-check-label" for="export_facial">
+                            <i class="bi bi-person-square"></i> 面部图片
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="export_types" value="annotations" id="export_annotations" checked>
+                        <label class="form-check-label" for="export_annotations">
+                            <i class="bi bi-pencil"></i> 标注信息
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="export_types" value="reports" id="export_reports" checked>
+                        <label class="form-check-label" for="export_reports">
+                            <i class="bi bi-file-earmark-text"></i> 报告文件（CSV/JSON）
+                        </label>
+                    </div>
+                </div>
+                
+                <button type="submit" class="btn btn-success" id="exportBtn">
+                    <i class="bi bi-download"></i> 导出数据（ZIP格式）
+                </button>
+            </form>
+            
             <p class="text-muted small mt-2">
-                <i class="bi bi-info-circle"></i> 导出内容包括：CSV报告、JSON数据、所有图片和标注文件
+                <i class="bi bi-info-circle"></i> 提示：至少选择一种数据类型。只导出已审核通过的数据。
             </p>
         </div>
     </div>
+    
+    <script>
+    // 导出表单提交
+    document.getElementById('exportForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+        
+        const formData = new FormData(this);
+        const exportTypes = formData.getAll('export_types');
+        
+        if (exportTypes.length === 0) {
+            alert('请至少选择一种要导出的数据类型！');
+            return;
+        }
+        
+        // 显示加载提示
+        const btn = document.getElementById('exportBtn');
+        const originalText = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> 正在导出...';
+        
+        // 创建表单提交
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = '{{ url_for("main.export_data") }}';
+        
+        exportTypes.forEach(type => {
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = 'export_types';
+            input.value = type;
+            form.appendChild(input);
+        });
+        
+        document.body.appendChild(form);
+        form.submit();
+        
+        // 恢复按钮（虽然页面会跳转，但以防万一）
+        setTimeout(() => {
+            btn.disabled = false;
+            btn.innerHTML = originalText;
+        }, 5000);
+    });
+    </script>
     
     <!-- 所有病人列表 -->
     <div class="card shadow-sm">

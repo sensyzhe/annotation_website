@@ -167,25 +167,8 @@ def batch_update_patient_status():
         return jsonify({'success': False, 'message': message}), status_code
 
 
-@admin_bp.route('/admin/export', methods=['GET'])
-@login_required
-def export_data():
-    """导出数据"""
-    if not current_user.is_admin():
-        return jsonify({'success': False, 'message': '需要管理员权限'}), 403
-    
-    format_type = request.args.get('format', 'json')
-    
-    # 获取所有患者数据
-    patients = Patient.query.all()
-    
-    if format_type == 'json':
-        return generate_json_report(patients)
-    elif format_type == 'csv':
-        return generate_csv_report(patients)
-    else:
-        return jsonify({'success': False, 'message': '不支持的格式'}), 400
-
+# 导出功能已迁移到 app/routes/routes.py 中的 export_data 函数
+# 该函数支持 GET 和 POST 方法，以及多选项导出
 
 def generate_csv_report(patients):
     """生成CSV报告"""
