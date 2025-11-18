@@ -97,7 +97,7 @@
                     <div class="alert alert-info py-2 mb-3">
                         <strong><i class="bi bi-info-circle"></i> 操作说明：</strong><br>
                         <i class="bi bi-shapes"></i> <strong>多边形标注</strong>：左键点击画布添加顶点，右键完成多边形<br>
-                        <i class="bi bi-pencil"></i> <strong>自由绘制</strong>：按住鼠标左键拖动绘制曲线，松开完成
+                        <i class="bi bi-pencil"></i> <strong>曲线绘制</strong>：点击多个点，自动用曲线连接，右键完成
                     </div>
                     <div id="imageContainer">
                         <img src="{{ url_for('static', filename=oral_image.image_path) }}" id="oralImage" alt="口腔图片">
@@ -186,7 +186,7 @@
                             </label>
                             <input type="radio" class="btn-check" name="drawMode" id="freehandMode" value="freehand">
                             <label class="btn btn-outline-primary" for="freehandMode">
-                                <i class="bi bi-pencil"></i> 自由绘制
+                                <i class="bi bi-pencil"></i> 曲线绘制
                             </label>
                         </div>
                     </div>
@@ -227,7 +227,7 @@ $(document).ready(function() {
     var isDrawingPolygon = false;
     var polygonPoints = [];
     
-    // 自由绘制相关
+    // 曲线绘制相关
     var isDrawingFreehand = false;
     var currentPath = [];
     
@@ -357,11 +357,14 @@ $(document).ready(function() {
         }
     });
     
-    // 右键点击事件 - 完成多边形
+    // 右键点击事件 - 完成多边形或曲线
     canvas.addEventListener('contextmenu', function(e) {
+        e.preventDefault(); // 阻止默认右键菜单
         if (drawMode === 'polygon' && isDrawingPolygon) {
-            e.preventDefault(); // 阻止默认右键菜单
             finishPolygon();
+            return false;
+        } else if (drawMode === 'freehand' && isDrawingFreehand && currentPath.length >= 2) {
+            finishFreehand();
             return false;
         }
     });
@@ -409,34 +412,101 @@ $(document).ready(function() {
         }
     }
     
-    // 自由绘制模式：鼠标按下
+    // 曲线绘制模式：鼠标按下（点击添加点，类似PPT的曲线功能）
     function handleFreehandMouseDown(e) {
         var coords = getCanvasCoords(e);
-        isDrawingFreehand = true;
-        currentPath = [coords];
-    }
-    
-    // 自由绘制模式：鼠标移动
-    function handleFreehandMouseMove(e) {
-        if (!isDrawingFreehand) return;
         
-        var coords = getCanvasCoords(e);
-        currentPath.push(coords);
+        if (!isDrawingFreehand) {
+            // 开始新的曲线
+            isDrawingFreehand = true;
+            currentPath = [coords];
+        } else {
+            // 添加新点
+            currentPath.push(coords);
+        }
         
         redrawCanvas();
         drawCurrentPath();
     }
     
-    // 自由绘制模式：鼠标释放
-    function handleFreehandMouseUp(e) {
-        if (!isDrawingFreehand) return;
+    // 绘制路径曲线的辅助函数
+    function drawPathCurve(path, isPreview) {
+        if (path.length < 2) return;
         
-        if (currentPath.length < 3) {
-            resetDrawing();
-            return;
+        var strokeColor = isPreview ? currentColor + '80' : currentColor; // 预览用半透明
+        var lineWidth = isPreview ? 2 : 3;
+        var lineDash = isPreview ? [5, 5] : [];
+        
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = lineWidth;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.setLineDash(lineDash);
+        ctx.beginPath();
+        
+        // 移动到第一个点
+        ctx.moveTo(path[0].x, path[0].y);
+        
+        // 如果点数少于4个，使用简单的直线或二次贝塞尔曲线
+        if (path.length === 2) {
+            // 两个点：直线
+            ctx.lineTo(path[1].x, path[1].y);
+        } else if (path.length === 3) {
+            // 三个点：使用二次贝塞尔曲线
+            var p0 = path[0];
+            var p1 = path[1];
+            var p2 = path[2];
+            ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
+        } else {
+            // 四个或更多点：使用Catmull-Rom样条曲线
+            for (var i = 0; i < path.length - 1; i++) {
+                // 获取4个控制点
+                var p0 = i > 0 ? path[i - 1] : path[0];
+                var p1 = path[i];
+                var p2 = path[i + 1];
+                var p3 = i < path.length - 2 ? path[i + 2] : path[path.length - 1];
+                
+                // 生成曲线段（使用多个细分点使曲线平滑）
+                var segments = 20; // 每段曲线的细分点数
+                for (var j = 1; j <= segments; j++) {
+                    var t = j / segments;
+                    var point = catmullRomPoint(p0, p1, p2, p3, t);
+                    ctx.lineTo(point.x, point.y);
+                }
+            }
         }
         
-        finishFreehand();
+        ctx.stroke();
+        ctx.setLineDash([]);
+    }
+    
+    // 曲线绘制模式：鼠标移动（显示完整曲线预览）
+    function handleFreehandMouseMove(e) {
+        if (!isDrawingFreehand || currentPath.length === 0) return;
+        
+        var coords = getCanvasCoords(e);
+        redrawCanvas();
+        
+        // 先绘制当前已有点之间的曲线和顶点
+        drawCurrentPath();
+        
+        // 创建包含鼠标位置的预览路径
+        var previewPath = currentPath.slice(); // 复制当前路径
+        previewPath.push(coords); // 添加鼠标位置作为预览点
+        
+        // 绘制预览曲线（包含鼠标位置，显示完整曲线效果，不闭合）
+        drawPathCurve(previewPath, true);
+        
+        // 在鼠标位置显示预览点标记
+        ctx.fillStyle = currentColor + '80'; // 半透明
+        ctx.beginPath();
+        ctx.arc(coords.x, coords.y, 5, 0, 2 * Math.PI);
+        ctx.fill();
+    }
+    
+    // 曲线绘制模式：鼠标释放（不需要处理）
+    function handleFreehandMouseUp(e) {
+        // 曲线绘制使用点击方式，不需要在鼠标释放时处理
     }
     
     // 完成多边形
@@ -470,10 +540,10 @@ $(document).ready(function() {
         $('#annotationNotes').val('');
     }
     
-    // 完成自由绘制
+    // 完成曲线绘制
     function finishFreehand() {
-        if (currentPath.length < 3) {
-            alert('路径太短，至少需要3个点');
+        if (currentPath.length < 2) {
+            alert('曲线至少需要2个点');
             resetDrawing();
             return;
         }
@@ -481,18 +551,9 @@ $(document).ready(function() {
         var lesionType = $('#lesionType').val();
         var notes = $('#annotationNotes').val();
         
-        // 简化路径（每隔几个点取一个）以减少数据量
-        var simplifiedPath = [];
-        var step = Math.max(1, Math.floor(currentPath.length / 50));  // 最多50个点
-        for (var i = 0; i < currentPath.length; i += step) {
-            simplifiedPath.push(currentPath[i]);
-        }
-        if (simplifiedPath[simplifiedPath.length - 1] !== currentPath[currentPath.length - 1]) {
-            simplifiedPath.push(currentPath[currentPath.length - 1]);
-        }
-        
+        // 曲线绘制模式：直接使用所有点击的点（不需要简化，因为已经是点击的点）
         // 转换为相对坐标
-        var relativePoints = simplifiedPath.map(function(p) {
+        var relativePoints = currentPath.map(function(p) {
             return {
                 x: p.x / canvas.width,
                 y: p.y / canvas.height
@@ -547,23 +608,59 @@ $(document).ready(function() {
         }
     }
     
-    // 绘制当前路径（自由绘制）
-    function drawCurrentPath() {
-        if (currentPath.length < 2) return;
+    // Catmull-Rom样条曲线插值函数
+    function catmullRomPoint(p0, p1, p2, p3, t) {
+        var t2 = t * t;
+        var t3 = t2 * t;
         
+        // Catmull-Rom样条矩阵系数
+        var x = 0.5 * (
+            (2 * p1.x) +
+            (-p0.x + p2.x) * t +
+            (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+            (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3
+        );
+        
+        var y = 0.5 * (
+            (2 * p1.y) +
+            (-p0.y + p2.y) * t +
+            (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+            (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3
+        );
+        
+        return { x: x, y: y };
+    }
+    
+    // 绘制当前路径（曲线绘制 - Catmull-Rom样条曲线，类似PPT的曲线功能）
+    function drawCurrentPath() {
+        if (currentPath.length < 1) return;
+        
+        // 绘制顶点（类似多边形模式）
+        ctx.fillStyle = currentColor;
         ctx.strokeStyle = currentColor;
         ctx.lineWidth = 3;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
         
-        ctx.beginPath();
-        ctx.moveTo(currentPath[0].x, currentPath[0].y);
-        
-        for (var i = 1; i < currentPath.length; i++) {
-            ctx.lineTo(currentPath[i].x, currentPath[i].y);
+        for (var i = 0; i < currentPath.length; i++) {
+            var point = currentPath[i];
+            ctx.beginPath();
+            ctx.arc(point.x, point.y, 5, 0, 2 * Math.PI);
+            ctx.fill();
+            
+            // 第一个点用黄色标记
+            if (i === 0) {
+                ctx.fillStyle = '#FFFF00';
+                ctx.beginPath();
+                ctx.arc(point.x, point.y, 3, 0, 2 * Math.PI);
+                ctx.fill();
+                ctx.fillStyle = currentColor;
+            }
         }
         
-        ctx.stroke();
+        // 如果有至少2个点，绘制曲线（绘制过程中不闭合，完成时才闭合）
+        if (currentPath.length >= 2) {
+            drawPathCurve(currentPath, false);
+            // 绘制过程中不显示闭合线段，只有完成绘制后才闭合
+        }
     }
     
     // 重绘画布
@@ -599,18 +696,34 @@ $(document).ready(function() {
         ctx.fillStyle = (ann.color || '#FF0000') + '30';  // 半透明填充
         ctx.lineWidth = isSelected ? 4 : 3;
         
-        // 绘制多边形
-        ctx.beginPath();
-        ctx.moveTo(points[0].x, points[0].y);
+        // 判断是曲线还是多边形
+        var isCurve = ann.drawMode === 'freehand' || (ann.points.length >= 2 && ann.points.length <= 10);
         
-        for (var i = 1; i < points.length; i++) {
-            ctx.lineTo(points[i].x, points[i].y);
+        if (isCurve) {
+            // 绘制曲线（闭合）
+            ctx.beginPath();
+            drawPathCurve(points, false);
+            // 闭合曲线：从最后一个点连回第一个点
+            if (points.length >= 2) {
+                ctx.lineTo(points[0].x, points[0].y);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+        } else {
+            // 绘制多边形（闭合）
+            ctx.beginPath();
+            ctx.moveTo(points[0].x, points[0].y);
+            
+            for (var i = 1; i < points.length; i++) {
+                ctx.lineTo(points[i].x, points[i].y);
+            }
+            
+            // 闭合路径
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
         }
-        
-        // 闭合路径
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
         
         // 绘制标签
         var label = ann.lesion_type || '未知';

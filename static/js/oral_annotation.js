@@ -148,7 +148,7 @@ function OralAnnotationSystem(config) {
     this.drawMode = 'polygon'; // 'polygon' 或 'freehand'
     this.isDrawing = false;
     this.currentPoints = [];
-    this.currentPath = []; // 自由绘制路径
+    this.currentPath = []; // 曲线绘制路径
     
     // 颜色映射
     this.colorMap = {
@@ -251,9 +251,16 @@ OralAnnotationSystem.prototype.handleMouseDown = function(e) {
         this.redrawCanvas();
         this.drawCurrentPolygon();
     } else if (this.drawMode === 'freehand') {
-        // 自由绘制模式
-        this.isDrawing = true;
-        this.currentPath = [coords];
+        // 曲线绘制模式（类似PPT的曲线功能：点击多个点，自动用曲线连接）
+        if (!this.isDrawing) {
+            this.isDrawing = true;
+            this.currentPath = [coords];
+        } else {
+            // 添加新点
+            this.currentPath.push(coords);
+        }
+        this.redrawCanvas();
+        this.drawCurrentPath();
     }
 };
 
@@ -281,29 +288,31 @@ OralAnnotationSystem.prototype.handleMouseMove = function(e) {
         this.ctx.lineTo(coords.x, coords.y);
         this.ctx.stroke();
         this.ctx.setLineDash([]);
-    } else if (this.drawMode === 'freehand' && this.isDrawing) {
-        // 自由绘制
-        this.currentPath.push(coords);
+    } else if (this.drawMode === 'freehand' && this.isDrawing && this.currentPath.length > 0) {
+        // 曲线绘制预览：显示如果点击鼠标当前位置，完整曲线会是什么样子
         this.redrawCanvas();
+        
+        // 先绘制当前已有点之间的曲线
         this.drawCurrentPath();
+        
+        // 创建包含鼠标位置的预览路径
+        var previewPath = this.currentPath.slice(); // 复制当前路径
+        previewPath.push(coords); // 添加鼠标位置作为预览点
+        
+        // 绘制预览曲线（包含鼠标位置）
+        this.drawPreviewPath(previewPath);
+        
+        // 在鼠标位置显示预览点标记
+        this.ctx.fillStyle = this.getColor() + '80'; // 半透明
+        this.ctx.beginPath();
+        this.ctx.arc(coords.x, coords.y, 5, 0, 2 * Math.PI);
+        this.ctx.fill();
     }
 };
 
 // 处理鼠标释放
 OralAnnotationSystem.prototype.handleMouseUp = function(e) {
-    // 如果不需要绘制，不响应鼠标事件
-    if (!this.requiresDrawing()) {
-        return;
-    }
-    
-    if (this.drawMode === 'freehand' && this.isDrawing) {
-        this.isDrawing = false;
-        if (this.currentPath.length >= 3) {
-            this.finishDrawing();
-        } else {
-            this.resetDrawing();
-        }
-    }
+    // 曲线绘制模式不需要在鼠标释放时处理（使用点击方式）
 };
 
 // 处理右键点击
@@ -316,6 +325,9 @@ OralAnnotationSystem.prototype.handleRightClick = function(e) {
     }
     
     if (this.drawMode === 'polygon' && this.isDrawing && this.currentPoints.length >= 3) {
+        this.finishDrawing();
+    } else if (this.drawMode === 'freehand' && this.isDrawing && this.currentPath.length >= 2) {
+        // 曲线绘制模式：右键完成绘制
         this.finishDrawing();
     }
     
@@ -381,23 +393,161 @@ OralAnnotationSystem.prototype.drawCurrentPolygon = function() {
     }
 };
 
-// 绘制当前路径（自由绘制）
-OralAnnotationSystem.prototype.drawCurrentPath = function() {
-    if (this.currentPath.length < 2) return;
+// Catmull-Rom样条曲线插值函数
+// 根据4个控制点P0, P1, P2, P3和参数t (0-1)计算曲线上的点
+OralAnnotationSystem.prototype.catmullRomPoint = function(p0, p1, p2, p3, t) {
+    var t2 = t * t;
+    var t3 = t2 * t;
     
-    this.ctx.strokeStyle = this.getColor();
-    this.ctx.lineWidth = 3;
+    // Catmull-Rom样条矩阵系数
+    var x = 0.5 * (
+        (2 * p1.x) +
+        (-p0.x + p2.x) * t +
+        (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+        (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3
+    );
+    
+    var y = 0.5 * (
+        (2 * p1.y) +
+        (-p0.y + p2.y) * t +
+        (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+        (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3
+    );
+    
+    return { x: x, y: y };
+};
+
+// 绘制路径的辅助函数（用于绘制实际路径和预览路径）
+OralAnnotationSystem.prototype.drawPathCurve = function(path, isPreview) {
+    if (path.length < 2) return;
+    
+    var color = this.getColor();
+    var strokeColor = isPreview ? color + '80' : color; // 预览用半透明
+    var lineWidth = isPreview ? 2 : 3;
+    var lineDash = isPreview ? [5, 5] : [];
+    
+    this.ctx.strokeStyle = strokeColor;
+    this.ctx.lineWidth = lineWidth;
     this.ctx.lineCap = 'round';
     this.ctx.lineJoin = 'round';
-    
+    this.ctx.setLineDash(lineDash);
     this.ctx.beginPath();
-    this.ctx.moveTo(this.currentPath[0].x, this.currentPath[0].y);
     
-    for (var i = 1; i < this.currentPath.length; i++) {
-        this.ctx.lineTo(this.currentPath[i].x, this.currentPath[i].y);
+    // 移动到第一个点
+    this.ctx.moveTo(path[0].x, path[0].y);
+    
+    // 如果点数少于4个，使用简单的直线或二次贝塞尔曲线
+    if (path.length === 2) {
+        // 两个点：直线
+        this.ctx.lineTo(path[1].x, path[1].y);
+    } else if (path.length === 3) {
+        // 三个点：使用Catmull-Rom曲线，确保经过所有点
+        // 第一段：从path[0]到path[1]
+        var p0_1 = path[0];
+        var p1_1 = path[0];
+        var p2_1 = path[1];
+        var p3_1 = path[2];
+        var segments = 20;
+        for (var j = 1; j <= segments; j++) {
+            var t = j / segments;
+            var point = this.catmullRomPoint(p0_1, p1_1, p2_1, p3_1, t);
+            this.ctx.lineTo(point.x, point.y);
+        }
+        // 第二段：从path[1]到path[2]
+        var p0_2 = path[0];
+        var p1_2 = path[1];
+        var p2_2 = path[2];
+        var p3_2 = path[2];
+        for (var j = 1; j <= segments; j++) {
+            var t = j / segments;
+            var point = this.catmullRomPoint(p0_2, p1_2, p2_2, p3_2, t);
+            this.ctx.lineTo(point.x, point.y);
+        }
+    } else {
+        // 四个或更多点：使用Catmull-Rom样条曲线
+        // 对于从点i到点i+1的曲线段，需要4个控制点
+        for (var i = 0; i < path.length - 1; i++) {
+            // 获取4个控制点：p0, p1, p2, p3
+            // Catmull-Rom曲线从p1到p2，所以p1=path[i], p2=path[i+1]
+            var p0, p1, p2, p3;
+            
+            if (i === 0) {
+                // 第一段：p0使用第一个点（重复），p1=path[0], p2=path[1], p3=path[2]
+                p0 = path[0];
+                p1 = path[0];
+                p2 = path[1];
+                p3 = path.length > 2 ? path[2] : path[1];
+            } else if (i === path.length - 2) {
+                // 最后一段：p0=path[i-1], p1=path[i], p2=path[i+1], p3使用最后一个点（重复）
+                p0 = path[i - 1];
+                p1 = path[i];
+                p2 = path[i + 1];
+                p3 = path[i + 1];
+            } else {
+                // 中间段：正常使用4个点
+                p0 = path[i - 1];
+                p1 = path[i];
+                p2 = path[i + 1];
+                p3 = path[i + 2];
+            }
+            
+            // 生成曲线段（使用多个细分点使曲线平滑）
+            var segments = 20; // 每段曲线的细分点数
+            for (var j = 1; j <= segments; j++) {
+                var t = j / segments;
+                var point = this.catmullRomPoint(p0, p1, p2, p3, t);
+                this.ctx.lineTo(point.x, point.y);
+            }
+        }
     }
     
     this.ctx.stroke();
+    this.ctx.setLineDash([]);
+    
+    // 注意：如果需要闭合曲线，调用者需要手动添加闭合线段
+};
+
+// 绘制当前路径（曲线绘制 - Catmull-Rom样条曲线，类似PPT的曲线功能）
+OralAnnotationSystem.prototype.drawCurrentPath = function() {
+    if (this.currentPath.length < 1) return;
+    
+    var color = this.getColor();
+    
+    // 绘制顶点（类似多边形模式）
+    this.ctx.fillStyle = color;
+    this.ctx.strokeStyle = color;
+    this.ctx.lineWidth = 3;
+    
+    for (var i = 0; i < this.currentPath.length; i++) {
+        var point = this.currentPath[i];
+        this.ctx.beginPath();
+        this.ctx.arc(point.x, point.y, 5, 0, 2 * Math.PI);
+        this.ctx.fill();
+        
+        // 第一个点用黄色标记
+        if (i === 0) {
+            this.ctx.fillStyle = '#FFFF00';
+            this.ctx.beginPath();
+            this.ctx.arc(point.x, point.y, 3, 0, 2 * Math.PI);
+            this.ctx.fill();
+            this.ctx.fillStyle = color;
+        }
+    }
+    
+    // 如果有至少2个点，绘制曲线（绘制过程中不闭合，完成时才闭合）
+    if (this.currentPath.length >= 2) {
+        this.drawPathCurve(this.currentPath, false);
+        // 绘制过程中不显示闭合线段，只有完成绘制后才闭合
+    }
+};
+
+// 绘制预览路径（包含鼠标位置的完整曲线预览，不闭合）
+OralAnnotationSystem.prototype.drawPreviewPath = function(previewPath) {
+    if (previewPath.length < 2) return;
+    
+    // 只绘制曲线，不绘制顶点标记（顶点标记在drawCurrentPath中已绘制）
+    // 预览时不闭合，让用户看到曲线效果
+    this.drawPathCurve(previewPath, true);
 };
 
 // 通过表单完成标注（不需要绘制）
@@ -452,21 +602,13 @@ OralAnnotationSystem.prototype.finishDrawing = function() {
         }
         points = this.currentPoints;
     } else if (this.drawMode === 'freehand') {
-        if (this.currentPath.length < 3) {
-            alert('路径太短');
+        if (this.currentPath.length < 2) {
+            alert('曲线至少需要2个点');
             this.resetDrawing();
             return;
         }
-        // 简化路径
-        var step = Math.max(1, Math.floor(this.currentPath.length / 50));
-        var simplifiedPath = [];
-        for (var i = 0; i < this.currentPath.length; i += step) {
-            simplifiedPath.push(this.currentPath[i]);
-        }
-        if (simplifiedPath[simplifiedPath.length - 1] !== this.currentPath[this.currentPath.length - 1]) {
-            simplifiedPath.push(this.currentPath[this.currentPath.length - 1]);
-        }
-        points = simplifiedPath;
+        // 曲线绘制模式：直接使用所有点击的点（不需要简化，因为已经是点击的点）
+        points = this.currentPath;
     }
     
     // 收集属性
@@ -493,7 +635,8 @@ OralAnnotationSystem.prototype.finishDrawing = function() {
         color: this.getColor(),
         attributes: attributes,
         notes: $('#annotationNotes').val() || '',
-        visible: true // 默认可见
+        visible: true, // 默认可见
+        drawMode: this.drawMode // 保存绘制模式，用于区分多边形和曲线
     };
     
     this.annotations.push(annotation);
@@ -564,15 +707,32 @@ OralAnnotationSystem.prototype.drawAnnotation = function(ann, isSelected) {
     this.ctx.fillStyle = (ann.color || '#000000') + '30';
     this.ctx.lineWidth = isSelected ? 4 : 2;
     
-    // 绘制多边形
-    this.ctx.beginPath();
-    this.ctx.moveTo(points[0].x, points[0].y);
-    for (var i = 1; i < points.length; i++) {
-        this.ctx.lineTo(points[i].x, points[i].y);
+    // 判断是曲线还是多边形（通过drawMode属性或点数判断）
+    var isCurve = ann.drawMode === 'freehand' || (ann.points.length >= 2 && ann.points.length <= 10);
+    
+    if (isCurve) {
+        // 绘制曲线（闭合）
+        this.ctx.beginPath();
+        this.drawPathCurveForPoints(points, false);
+        // 闭合曲线：从最后一个点连回第一个点
+        if (points.length >= 2) {
+            this.ctx.lineTo(points[0].x, points[0].y);
+        }
+        // 曲线填充和描边
+        this.ctx.closePath();
+        this.ctx.fill();
+        this.ctx.stroke();
+    } else {
+        // 绘制多边形（闭合）
+        this.ctx.beginPath();
+        this.ctx.moveTo(points[0].x, points[0].y);
+        for (var i = 1; i < points.length; i++) {
+            this.ctx.lineTo(points[i].x, points[i].y);
+        }
+        this.ctx.closePath();
+        this.ctx.fill();
+        this.ctx.stroke();
     }
-    this.ctx.closePath();
-    this.ctx.fill();
-    this.ctx.stroke();
     
     // 绘制标签
     var label = this.getAnnotationLabel(ann);
@@ -586,6 +746,90 @@ OralAnnotationSystem.prototype.drawAnnotation = function(ann, isSelected) {
     this.ctx.fillRect(labelX, labelY - 18, textWidth + 10, 22);
     this.ctx.fillStyle = '#FFFFFF';
     this.ctx.fillText(label, labelX + 5, labelY);
+};
+
+// 为点数组绘制曲线（用于绘制已保存的标注）
+OralAnnotationSystem.prototype.drawPathCurveForPoints = function(points, isPreview) {
+    if (points.length < 2) return;
+    
+    // 注意：这个函数在drawAnnotation中被调用，此时this.getColor()可能返回的是当前标注类型的颜色
+    // 但我们需要使用标注本身的颜色，所以颜色应该在调用前设置好
+    var lineWidth = isPreview ? 2 : (this.ctx.lineWidth || 2);
+    var lineDash = isPreview ? [5, 5] : [];
+    
+    this.ctx.lineCap = 'round';
+    this.ctx.lineJoin = 'round';
+    this.ctx.setLineDash(lineDash);
+    
+    // 移动到第一个点
+    this.ctx.moveTo(points[0].x, points[0].y);
+    
+    // 如果点数少于4个，使用简单的直线或Catmull-Rom曲线
+    if (points.length === 2) {
+        // 两个点：直线
+        this.ctx.lineTo(points[1].x, points[1].y);
+    } else if (points.length === 3) {
+        // 三个点：使用Catmull-Rom曲线，确保经过所有点
+        // 第一段：从points[0]到points[1]
+        var p0_1 = points[0];
+        var p1_1 = points[0];
+        var p2_1 = points[1];
+        var p3_1 = points[2];
+        var segments = 20;
+        for (var j = 1; j <= segments; j++) {
+            var t = j / segments;
+            var point = this.catmullRomPoint(p0_1, p1_1, p2_1, p3_1, t);
+            this.ctx.lineTo(point.x, point.y);
+        }
+        // 第二段：从points[1]到points[2]
+        var p0_2 = points[0];
+        var p1_2 = points[1];
+        var p2_2 = points[2];
+        var p3_2 = points[2];
+        for (var j = 1; j <= segments; j++) {
+            var t = j / segments;
+            var point = this.catmullRomPoint(p0_2, p1_2, p2_2, p3_2, t);
+            this.ctx.lineTo(point.x, point.y);
+        }
+    } else {
+        // 四个或更多点：使用Catmull-Rom样条曲线
+        for (var i = 0; i < points.length - 1; i++) {
+            // 获取4个控制点
+            var p0, p1, p2, p3;
+            
+            if (i === 0) {
+                // 第一段：p0使用第一个点（重复），p1=points[0], p2=points[1], p3=points[2]
+                p0 = points[0];
+                p1 = points[0];
+                p2 = points[1];
+                p3 = points.length > 2 ? points[2] : points[1];
+            } else if (i === points.length - 2) {
+                // 最后一段：p0=points[i-1], p1=points[i], p2=points[i+1], p3使用最后一个点（重复）
+                p0 = points[i - 1];
+                p1 = points[i];
+                p2 = points[i + 1];
+                p3 = points[i + 1];
+            } else {
+                // 中间段：正常使用4个点
+                p0 = points[i - 1];
+                p1 = points[i];
+                p2 = points[i + 1];
+                p3 = points[i + 2];
+            }
+            
+            // 生成曲线段
+            var segments = 20;
+            for (var j = 1; j <= segments; j++) {
+                var t = j / segments;
+                var point = this.catmullRomPoint(p0, p1, p2, p3, t);
+                this.ctx.lineTo(point.x, point.y);
+            }
+        }
+    }
+    
+    this.ctx.setLineDash([]);
+    
+    // 注意：如果需要闭合曲线，调用者需要手动添加闭合线段
 };
 
 // 获取标注标签

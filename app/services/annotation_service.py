@@ -22,13 +22,20 @@ def save_oral_annotations(oral_image, annotations_data, annotator_id):
     
     # 保存新的标注
     for ann_data in annotations_data:
+        # 将drawMode保存到attributes中（如果存在）
+        attributes = ann_data.get('attributes', {})
+        if isinstance(attributes, str):
+            attributes = json.loads(attributes) if attributes else {}
+        if 'drawMode' in ann_data:
+            attributes['drawMode'] = ann_data['drawMode']
+        
         annotation = Annotation(
             oral_image_id=oral_image.id,
             annotation_type=ann_data.get('annotation_type', 'tooth_position'),
             tooth_position=ann_data.get('tooth_position'),
             points=json.dumps(ann_data.get('points', [])) if ann_data.get('points') else None,
             color=ann_data.get('color'),
-            attributes=json.dumps(ann_data.get('attributes', {}), ensure_ascii=False) if ann_data.get('attributes') else None,
+            attributes=json.dumps(attributes, ensure_ascii=False) if attributes else None,
             notes=ann_data.get('notes', '')
         )
         db.session.add(annotation)
