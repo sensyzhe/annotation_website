@@ -85,6 +85,114 @@ def group_pending_images_by_patient(pending_images):
     ]
 
 
+def get_in_progress_annotations(annotator_id):
+    """获取指定标注者正在标注但未完成的内容（标注中）
+    
+    Args:
+        annotator_id: 标注者ID
+    
+    Returns:
+        包含病历、面部图片、口腔内图片的字典，格式与get_annotations_by_annotator相同
+    """
+    from collections import defaultdict
+    from app.models import FacialAnnotation
+    
+    # 获取正在标注的病历（有标注者但未完成）
+    medical_records = MedicalRecord.query.filter(
+        MedicalRecord.annotator_id == annotator_id,
+        MedicalRecord.is_completed.is_(False)  # 未完成
+    ).order_by(MedicalRecord.updated_at.desc()).all()
+    
+    # 获取正在标注的图片（有标注者但未完成）
+    all_oral_images = OralImage.query.filter(
+        OralImage.annotator_id == annotator_id,
+        OralImage.is_completed.is_(False)  # 未完成
+    ).order_by(OralImage.updated_at.desc()).all()
+    
+    # 分离面部图片和口腔内图片
+    facial_images = [img for img in all_oral_images if (img.image_type or 'intraoral') == 'facial']
+    intraoral_images = [img for img in all_oral_images if (img.image_type or 'intraoral') == 'intraoral']
+    
+    # 获取正在标注的面部标注（FacialAnnotation表）
+    facial_annotations = FacialAnnotation.query.filter(
+        FacialAnnotation.annotator_id == annotator_id,
+        FacialAnnotation.is_completed.is_(False)  # 未完成
+    ).order_by(FacialAnnotation.updated_at.desc()).all()
+    
+    # 按患者分组面部图片（从OralImage表）
+    facial_by_patient = defaultdict(list)
+    for img in facial_images:
+        if img.patient:
+            facial_by_patient[img.patient_id].append(img)
+    
+    # 添加FacialAnnotation中的面部标注
+    for fa in facial_annotations:
+        if fa.patient:
+            patient_id = fa.patient_id
+            # 获取该患者的所有面部图片
+            patient_facial_images = [img for img in fa.patient.oral_images if img.image_type == 'facial']
+            if patient_facial_images:
+                # 如果该患者不在facial_by_patient中，或者需要更新
+                if patient_id not in facial_by_patient:
+                    facial_by_patient[patient_id] = patient_facial_images
+                else:
+                    # 合并图片列表（去重）
+                    existing_ids = {img.id for img in facial_by_patient[patient_id]}
+                    for img in patient_facial_images:
+                        if img.id not in existing_ids:
+                            facial_by_patient[patient_id].append(img)
+    
+    facial_patients = []
+    for patient_id, images in facial_by_patient.items():
+        if images:
+            latest_image = max(images, key=lambda x: x.updated_at)
+            # 查找对应的FacialAnnotation更新时间
+            fa = next((fa for fa in facial_annotations if fa.patient_id == patient_id), None)
+            updated_at = fa.updated_at if fa else latest_image.updated_at
+            facial_patients.append({
+                'patient': images[0].patient,
+                'images': images,
+                'image_count': len(images),
+                'updated_at': updated_at,
+                'latest_image': latest_image
+            })
+    
+    facial_patients.sort(key=lambda x: x['updated_at'], reverse=True)
+    
+    # 按患者分组口腔内图片
+    intraoral_by_patient = defaultdict(list)
+    for img in intraoral_images:
+        if img.patient:
+            intraoral_by_patient[img.patient_id].append(img)
+    
+    intraoral_patients = []
+    for patient_id, images in intraoral_by_patient.items():
+        if images:
+            latest_image = max(images, key=lambda x: x.updated_at)
+            intraoral_patients.append({
+                'patient': images[0].patient,
+                'images': images,
+                'image_count': len(images),
+                'updated_at': latest_image.updated_at,
+                'latest_image': latest_image
+            })
+    
+    intraoral_patients.sort(key=lambda x: x['updated_at'], reverse=True)
+    
+    # 统计总数
+    total_count = len(medical_records) + len(facial_patients) + len(intraoral_patients)
+    
+    return {
+        'medical_records': medical_records,
+        'oral_images': all_oral_images,
+        'facial_images': facial_images,
+        'intraoral_images': intraoral_images,
+        'facial_patients': facial_patients,
+        'intraoral_patients': intraoral_patients,
+        'total_count': total_count
+    }
+
+
 def get_annotations_by_annotator(annotator_id, include_all_for_admin=False):
     """获取指定标注者的所有标注
     

@@ -123,19 +123,34 @@ def complete_medical_record(medical_record, annotator_id):
     return True, '病历标注已完成并已重新提交审核'
 
 
-def save_facial_annotations(patient, annotations_by_image=None, notes=''):
+def save_facial_annotations(patient, annotations_by_image=None, notes='', annotator_id=None):
     """保存统一面部图片标注数据（按图片ID组织，每张图片独立）
     
     Args:
         annotations_by_image: 按图片ID组织的标注数据，格式为 {imageId: {landmark_points: [], annotation_data: {}, photo_type: ''}}
         notes: 备注信息
+        annotator_id: 标注者ID（如果为None，则使用current_user.id）
     """
+    from flask_login import current_user
+    
+    if annotator_id is None:
+        annotator_id = current_user.id
+    
     facial_annotation = FacialAnnotation.query.filter_by(patient_id=patient.id).first()
     
     if not facial_annotation:
         facial_annotation = FacialAnnotation(patient_id=patient.id)
         db.session.add(facial_annotation)
         # 首次保存时更新患者状态
+        patient.status = 'in_progress'
+    
+    # 检查权限：如果已有标注者且不是当前用户，则不允许保存
+    if facial_annotation.annotator_id and facial_annotation.annotator_id != annotator_id:
+        return False, '只有标注者可以保存'
+    
+    # 首次保存时分配标注者
+    if not facial_annotation.annotator_id:
+        facial_annotation.annotator_id = annotator_id
         patient.status = 'in_progress'
     
     # 保存标注数据（按图片ID存储）
@@ -153,6 +168,8 @@ def save_facial_annotations(patient, annotations_by_image=None, notes=''):
         print(f"[保存面部标注] 保存空字典（清空所有标注）")
     
     facial_annotation.notes = notes
+    # 保存时设置为未完成（除非明确提交）
+    facial_annotation.is_completed = False
     
     db.session.commit()
     print(f"[保存面部标注] 数据库提交成功")
@@ -199,6 +216,11 @@ def get_facial_annotations(patient):
 
 def complete_facial_annotations(patient, annotator_id):
     """完成面部图片标注（统一标注：完成时，该患者的所有面部图片都视为完成）"""
+    # 检查权限：检查FacialAnnotation的标注者
+    facial_annotation = FacialAnnotation.query.filter_by(patient_id=patient.id).first()
+    if facial_annotation and facial_annotation.annotator_id and facial_annotation.annotator_id != annotator_id:
+        return False, '只有标注者可以完成标注'
+    
     # 获取该患者的所有面部图片（统一标注）
     facial_images = [img for img in patient.oral_images if img.image_type == 'facial']
     
@@ -223,6 +245,16 @@ def complete_facial_annotations(patient, annotator_id):
             img.reviewer_id = None
             img.reviewed_at = None
             img.review_notes = None
+    
+    # 更新FacialAnnotation的完成状态
+    if facial_annotation:
+        if not facial_annotation.annotator_id:
+            facial_annotation.annotator_id = annotator_id
+        facial_annotation.is_completed = True
+    else:
+        # 如果不存在FacialAnnotation，创建一个（虽然不应该发生）
+        facial_annotation = FacialAnnotation(patient_id=patient.id, annotator_id=annotator_id, is_completed=True)
+        db.session.add(facial_annotation)
     
     # 更新患者状态
     if patient.status != 'in_progress' and patient.status != 'completed':

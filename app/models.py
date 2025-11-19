@@ -331,6 +331,10 @@ class FacialAnnotation(db.Model):
     # }
     annotations_by_type = db.Column(db.Text)  # JSON格式存储所有照片类型的标注数据
     
+    # 标注者信息
+    annotator_id = db.Column(db.Integer, db.ForeignKey('user.id'))  # 标注者
+    is_completed = db.Column(db.Boolean, default=False)  # 是否完成标注
+    
     # 备注
     notes = db.Column(db.Text)
     
@@ -339,6 +343,7 @@ class FacialAnnotation(db.Model):
     
     # 关系（设置级联删除）
     patient = db.relationship('Patient', backref=db.backref('facial_annotations', lazy=True, cascade='all, delete-orphan'))
+    annotator = db.relationship('User', backref='annotated_facial_annotations', foreign_keys=[annotator_id])
 
 """
 FacialAnnotation.annotation_data JSON结构说明：

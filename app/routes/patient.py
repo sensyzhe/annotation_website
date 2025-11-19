@@ -26,7 +26,8 @@ def patients():
         group_pending_images_by_patient,
         get_annotations_by_annotator,
         get_rejected_annotations_by_annotator,
-        get_approved_annotations_by_annotator
+        get_approved_annotations_by_annotator,
+        get_in_progress_annotations
     )
     
     # 使用服务层函数获取数据
@@ -67,6 +68,10 @@ def patients():
     # 已通过的内容
     approved = get_approved_annotations_by_annotator(current_user.id)
     
+    # 标注中的内容（已保存但未提交）
+    in_progress = get_in_progress_annotations(current_user.id)
+    in_progress_count = in_progress['total_count']
+    
     return render_template('patients.html', 
                          my_patients=my_patients,
                          pending_medical_records=pending_medical_records,
@@ -86,7 +91,12 @@ def patients():
                          approved_medical_records=approved['medical_records'],
                          approved_facial_patients=approved.get('facial_patients', []),
                          approved_intraoral_patients=approved.get('intraoral_patients', []),
-                         approved_oral_images=approved.get('oral_images', []))  # 保留向后兼容
+                         approved_oral_images=approved.get('oral_images', []),  # 保留向后兼容
+                         in_progress_medical_records=in_progress['medical_records'],
+                         in_progress_facial_patients=in_progress.get('facial_patients', []),
+                         in_progress_intraoral_patients=in_progress.get('intraoral_patients', []),
+                         in_progress_oral_images=in_progress.get('oral_images', []),
+                         in_progress_count=in_progress_count)
 
 
 @patient_bp.route('/patient/<int:patient_id>')

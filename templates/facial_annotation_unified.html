@@ -242,6 +242,11 @@
                                 <!-- 动态加载，根据当前照片类型 -->
                             </select>
                         </div>
+                        <div class="mb-2" id="autoAnnotateContainer" style="display: none;">
+                            <button type="button" class="btn btn-sm btn-success w-100" id="autoAnnotateBtn">
+                                <i class="bi bi-magic"></i> AI自动标注
+                            </button>
+                        </div>
                         <div class="small text-muted">
                             已标记特征点: <span id="landmarkCount">0</span>
                         </div>
@@ -285,6 +290,7 @@ $(document).ready(function() {
         saveUrl: '{{ url_for("main.save_facial_annotations_unified", patient_id=patient.id) }}',
         loadUrl: '{{ url_for("main.get_facial_annotations_unified", patient_id=patient.id) }}',
         completeUrl: '{{ url_for("main.complete_facial_annotations", patient_id=patient.id) }}',
+        autoAnnotateUrl: '{{ url_for("main.auto_annotate_lateral", patient_id=patient.id) }}',
         redirectUrl: '{{ url_for("main.patient.patients") }}',
         frontalImages: {{ frontal_images|map(attribute='id')|list|tojson }},
         lateralImages: {{ lateral_images|map(attribute='id')|list|tojson }},
@@ -301,6 +307,11 @@ $(document).ready(function() {
         if (confirm('确认完成此患者的所有面部图片标注吗？完成后将提交审核。')) {
             window.facialAnnotation.completeAnnotation();
         }
+    });
+    
+    // 自动标注按钮
+    $('#autoAnnotateBtn').click(function() {
+        window.facialAnnotation.autoAnnotate();
     });
 });
 </script>

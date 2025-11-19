@@ -11,6 +11,7 @@ function FacialAnnotationUnifiedSystem(config) {
     this.saveUrl = config.saveUrl;
     this.loadUrl = config.loadUrl;
     this.completeUrl = config.completeUrl;
+    this.autoAnnotateUrl = config.autoAnnotateUrl;
     
     // 当前状态
     this.currentPhotoType = null;  // 'frontal', 'lateral', 'smile'
@@ -107,6 +108,13 @@ FacialAnnotationUnifiedSystem.prototype.switchPhotoType = function(photoType) {
     // 更新特征点类型下拉框
     this.updateLandmarkTypeSelect(photoType);
     
+    // 显示/隐藏自动标注按钮（仅侧面照显示）
+    if (photoType === 'lateral') {
+        $('#autoAnnotateContainer').show();
+    } else {
+        $('#autoAnnotateContainer').hide();
+    }
+    
     // 初始化当前类型的第一个图片
     var imageList = $('#' + photoType + '-image-list .image-list-item.active');
     if (imageList.length > 0) {
@@ -197,6 +205,8 @@ FacialAnnotationUnifiedSystem.prototype.switchImage = function(photoType, imageI
     // 重绘特征点（显示当前图片的特征点）
     this.redrawCanvas();
     this.updateLandmarksList();
+    // 更新下拉框（标记已标注的点为灰色）
+    this.updateLandmarkTypeSelect(photoType);
 };
 
 // 保存当前图片的标注数据（切换图片前调用）
@@ -330,6 +340,8 @@ FacialAnnotationUnifiedSystem.prototype.handleCanvasClick = function(e) {
     
     this.redrawCanvas();
     this.updateLandmarksList();
+    // 更新下拉框（标记已标注的点为灰色）
+    this.updateLandmarkTypeSelect(this.currentPhotoType);
 };
 
 // 获取Canvas坐标
@@ -370,46 +382,46 @@ FacialAnnotationUnifiedSystem.prototype.drawLandmark = function(landmark, isSele
     var x = landmark.x * this.currentCanvas.width;
     var y = landmark.y * this.currentCanvas.height;
     
-    // 绘制特征点（选中的用不同颜色和大小）
+    // 绘制特征点（选中的用不同颜色和大小，但都更小）
     if (isSelected) {
         this.currentCtx.fillStyle = '#0066ff';
         this.currentCtx.strokeStyle = '#ffffff';
-        this.currentCtx.lineWidth = 3;
+        this.currentCtx.lineWidth = 2;
         
-        // 选中的特征点画大一点
+        // 选中的特征点（缩小）
         this.currentCtx.beginPath();
-        this.currentCtx.arc(x, y, 8, 0, 2 * Math.PI);
+        this.currentCtx.arc(x, y, 5, 0, 2 * Math.PI);
         this.currentCtx.fill();
         this.currentCtx.stroke();
         
-        // 绘制外圈高亮
+        // 绘制外圈高亮（缩小）
         this.currentCtx.strokeStyle = '#0066ff';
-        this.currentCtx.lineWidth = 2;
+        this.currentCtx.lineWidth = 1.5;
         this.currentCtx.beginPath();
-        this.currentCtx.arc(x, y, 12, 0, 2 * Math.PI);
+        this.currentCtx.arc(x, y, 8, 0, 2 * Math.PI);
         this.currentCtx.stroke();
     } else {
         this.currentCtx.fillStyle = '#ff0000';
         this.currentCtx.strokeStyle = '#ffffff';
-        this.currentCtx.lineWidth = 2;
+        this.currentCtx.lineWidth = 1.5;
         
         this.currentCtx.beginPath();
-        this.currentCtx.arc(x, y, 6, 0, 2 * Math.PI);
+        this.currentCtx.arc(x, y, 4, 0, 2 * Math.PI);
         this.currentCtx.fill();
         this.currentCtx.stroke();
     }
     
-    // 绘制标签（显示缩写）
+    // 绘制标签（显示缩写，放在点的右侧）
     var abbreviation = this.getLandmarkAbbreviation(this.currentPhotoType, landmark.name);
     
-    this.currentCtx.font = 'bold 12px Arial';
+    this.currentCtx.font = 'bold 11px Arial';
     this.currentCtx.fillStyle = isSelected ? '#0066ff' : '#000000';
     this.currentCtx.strokeStyle = '#ffffff';
-    this.currentCtx.lineWidth = 3;
+    this.currentCtx.lineWidth = 2;
     
-    var textWidth = this.currentCtx.measureText(abbreviation).width;
-    var textX = x - textWidth / 2;
-    var textY = y - 15;
+    // 文字位置：点在左侧，文字在右侧
+    var textX = x + 8;  // 点在左侧，文字在右侧，间距8像素
+    var textY = y + 4;  // 垂直居中（稍微偏下一点，因为文字基线）
     
     // 绘制文字背景
     this.currentCtx.strokeText(abbreviation, textX, textY);
@@ -477,18 +489,52 @@ FacialAnnotationUnifiedSystem.prototype.getLandmarkAbbreviation = function(photo
 // 更新特征点类型下拉框
 FacialAnnotationUnifiedSystem.prototype.updateLandmarkTypeSelect = function(photoType) {
     var select = $('#landmarkType');
+    
+    // 保存当前选中的值
+    var currentValue = select.val();
+    
     select.empty();
     
     var landmarks = this.landmarkDefinitions[photoType] || [];
+    
+    // 获取当前图片已标记的特征点名称
+    var markedLandmarks = [];
+    if (this.currentImageId) {
+        var imageIdStr = String(this.currentImageId);
+        var currentImageData = this.annotations[imageIdStr];
+        if (currentImageData && currentImageData.landmark_points) {
+            for (var j = 0; j < currentImageData.landmark_points.length; j++) {
+                markedLandmarks.push(currentImageData.landmark_points[j].name);
+            }
+        }
+    }
     
     for (var i = 0; i < landmarks.length; i++) {
         var landmark = landmarks[i];
         // 显示格式：全称 (缩写)
         var displayText = landmark.fullName + ' (' + landmark.abbreviation + ')';
-        select.append($('<option>', {
+        
+        // 检查是否已标记
+        var isMarked = markedLandmarks.indexOf(landmark.fullName) >= 0;
+        
+        var option = $('<option>', {
             value: landmark.fullName,  // value存储全称
             text: displayText
-        }));
+        });
+        
+        // 如果已标记，设置为灰色（但仍可选择）
+        if (isMarked) {
+            option.css('color', '#999999');
+            // 在文本前添加标记
+            option.text('✓ ' + displayText);
+        }
+        
+        select.append(option);
+    }
+    
+    // 恢复之前选中的值（如果该值仍然存在）
+    if (currentValue && select.find('option[value="' + currentValue + '"]').length > 0) {
+        select.val(currentValue);
     }
 };
 
@@ -587,6 +633,8 @@ FacialAnnotationUnifiedSystem.prototype.deleteLandmark = function(index) {
             
             this.redrawCanvas();
             this.updateLandmarksList();
+            // 更新下拉框（标记已标注的点为灰色）
+            this.updateLandmarkTypeSelect(this.currentPhotoType);
         }
     }
 };
@@ -1269,5 +1317,102 @@ FacialAnnotationUnifiedSystem.prototype.completeAnnotation = function() {
     }).fail(function(xhr, status, error) {
         // 保存失败，不执行完成操作
         console.error('保存失败，无法完成标注', error);
+    });
+};
+
+// 自动标注（使用MMPose模型）
+FacialAnnotationUnifiedSystem.prototype.autoAnnotate = function() {
+    var self = this;
+    
+    if (!this.currentImageId) {
+        alert('请先选择一张侧面照');
+        return;
+    }
+    
+    if (this.currentPhotoType !== 'lateral') {
+        alert('自动标注仅支持侧面照');
+        return;
+    }
+    
+    // 确认是否覆盖现有标注
+    var imageIdStr = String(this.currentImageId);
+    var currentImageData = this.annotations[imageIdStr];
+    var hasExistingLandmarks = currentImageData && currentImageData.landmark_points && currentImageData.landmark_points.length > 0;
+    
+    var confirmMsg = '是否使用AI自动标注当前侧面照？';
+    if (hasExistingLandmarks) {
+        confirmMsg = '当前图片已有标注，自动标注将覆盖现有特征点。是否继续？';
+    }
+    
+    if (!confirm(confirmMsg)) {
+        return;
+    }
+    
+    // 禁用按钮，显示加载状态
+    var btn = $('#autoAnnotateBtn');
+    var originalText = btn.html();
+    btn.prop('disabled', true);
+    btn.html('<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> 标注中...');
+    
+    // 调用API
+    $.ajax({
+        url: this.autoAnnotateUrl,
+        type: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({
+            image_id: this.currentImageId
+        }),
+        success: function(response) {
+            btn.prop('disabled', false);
+            btn.html(originalText);
+            
+            if (response.success && response.landmarks) {
+                // 确保当前图片有标注数据对象
+                var imageIdStr = String(self.currentImageId);
+                if (!self.annotations[imageIdStr]) {
+                    self.annotations[imageIdStr] = {
+                        landmark_points: [],
+                        annotation_data: {},
+                        photo_type: self.currentPhotoType
+                    };
+                }
+                
+                // 清空现有特征点（如果用户确认覆盖）
+                self.annotations[imageIdStr].landmark_points = [];
+                
+                // 添加自动检测的特征点
+                var landmarks = response.landmarks;
+                for (var i = 0; i < landmarks.length; i++) {
+                    var landmark = landmarks[i];
+                    self.annotations[imageIdStr].landmark_points.push({
+                        name: landmark.name,
+                        x: landmark.x,
+                        y: landmark.y
+                    });
+                }
+                
+                // 更新显示
+                self.redrawCanvas();
+                self.updateLandmarksList();
+                
+                alert('自动标注成功！已检测到 ' + landmarks.length + ' 个特征点。\n请检查标注位置，如有需要可手动调整。');
+            } else {
+                alert('自动标注失败：' + (response.message || '未知错误'));
+            }
+        },
+        error: function(xhr, status, error) {
+            btn.prop('disabled', false);
+            btn.html(originalText);
+            
+            var errorMsg = '自动标注失败，请重试';
+            if (xhr.responseJSON && xhr.responseJSON.message) {
+                errorMsg = '自动标注失败：' + xhr.responseJSON.message;
+            } else if (xhr.status === 0) {
+                errorMsg = '网络错误，请检查网络连接';
+            } else {
+                errorMsg = '自动标注失败：' + error + ' (状态码: ' + xhr.status + ')';
+            }
+            alert(errorMsg);
+        }
     });
 };

@@ -165,6 +165,12 @@
         </li>
         {% set tab_index = tab_index + 1 %}
         <li class="nav-item">
+            <button class="nav-link {% if tab_index == 0 %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#in-progress" role="tab" aria-selected="{% if tab_index == 0 %}true{% else %}false{% endif %}">
+                标注中 <span class="badge bg-warning">{{ in_progress_count }}</span>
+            </button>
+        </li>
+        {% set tab_index = tab_index + 1 %}
+        <li class="nav-item">
             <button class="nav-link {% if tab_index == 0 %}active{% endif %}" data-bs-toggle="tab" data-bs-target="#my-annotated" role="tab" aria-selected="{% if tab_index == 0 %}true{% else %}false{% endif %}">
                 我的标注 <span class="badge bg-success">{{ my_annotated_count }}</span>
             </button>
@@ -316,6 +322,118 @@
                 {% else %}
                 <div class="col-12">
                     <div class="alert alert-info">暂无待标注的口腔图片</div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        
+        <!-- 标注中 -->
+        <div class="tab-pane fade" id="in-progress" role="tabpanel">
+            <div class="alert alert-warning">
+                <i class="bi bi-hourglass-split"></i> 
+                <strong>标注中：</strong>以下内容已保存但未提交，其他标注人员无法标注
+            </div>
+            
+            <h6 class="mb-3"><i class="bi bi-file-medical text-warning"></i> 标注中的病历</h6>
+            <div class="row mb-4">
+                {% if in_progress_medical_records is defined and in_progress_medical_records|length > 0 %}
+                    {% for record in in_progress_medical_records %}
+                    <div class="col-md-4 mb-3">
+                        <div class="card border-warning">
+                            <div class="card-body">
+                                <h5 class="card-title">
+                                    <span class="badge bg-warning">标注中</span>
+                                    病历号: {{ record.patient.internal_record_id or '未填写' }}
+                                </h5>
+                                <p class="card-text small">
+                                    开始时间: {{ record.updated_at|beijing_time('%m-%d %H:%M') }}
+                                </p>
+                                <a href="{{ url_for('main.annotate_medical_record', patient_id=record.patient.id) }}" class="btn btn-sm btn-warning">
+                                    <i class="bi bi-pencil"></i> 继续标注
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                <div class="col-12">
+                    <div class="alert alert-info">暂无标注中的病历</div>
+                </div>
+                {% endif %}
+            </div>
+            
+            <h6 class="mb-3"><i class="bi bi-person-square text-warning"></i> 标注中的面部图片（统一标注）</h6>
+            <div class="row mb-4">
+                {% if in_progress_facial_patients is defined and in_progress_facial_patients|length > 0 %}
+                    {% for patient_group in in_progress_facial_patients %}
+                    <div class="col-md-4 mb-3">
+                        <div class="card border-warning">
+                            <div class="card-body">
+                                <h5 class="card-title">
+                                    <span class="badge bg-warning">标注中</span>
+                                    病历号: {{ patient_group.patient.internal_record_id or '未填写' }}
+                                </h5>
+                                <div class="mb-2">
+                                    <div class="row g-1">
+                                        {% for img in patient_group.images %}
+                                        <div class="col-4">
+                                            <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid rounded" style="max-height: 80px; object-fit: cover;" alt="{{ img.photo_type }}">
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                                <p class="card-text small">
+                                    图片数量: {{ patient_group.image_count }} 张<br>
+                                    开始时间: {{ patient_group.updated_at|beijing_time('%m-%d %H:%M') }}
+                                </p>
+                                <a href="{{ url_for('main.annotate_facial_unified', patient_id=patient_group.patient.id) }}" class="btn btn-sm btn-warning">
+                                    <i class="bi bi-pencil"></i> 继续标注
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                <div class="col-12">
+                    <div class="alert alert-info">暂无标注中的面部图片</div>
+                </div>
+                {% endif %}
+            </div>
+            
+            <h6 class="mb-3"><i class="bi bi-image text-warning"></i> 标注中的口腔内图片（统一标注）</h6>
+            <div class="row">
+                {% if in_progress_intraoral_patients is defined and in_progress_intraoral_patients|length > 0 %}
+                    {% for patient_group in in_progress_intraoral_patients %}
+                    <div class="col-md-4 mb-3">
+                        <div class="card border-warning">
+                            <div class="card-body">
+                                <h5 class="card-title">
+                                    <span class="badge bg-warning">标注中</span>
+                                    病历号: {{ patient_group.patient.internal_record_id or '未填写' }}
+                                </h5>
+                                <div class="mb-2">
+                                    <div class="row g-1">
+                                        {% for img in patient_group.images %}
+                                        <div class="col-4">
+                                            <img src="{{ url_for('static', filename=img.image_path) }}" class="img-fluid rounded" style="max-height: 80px; object-fit: cover;" alt="口腔内图片">
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                                <p class="card-text small">
+                                    图片数量: {{ patient_group.image_count }} 张<br>
+                                    开始时间: {{ patient_group.updated_at|beijing_time('%m-%d %H:%M') }}
+                                </p>
+                                <a href="{{ url_for('main.annotate_oral_unified', patient_id=patient_group.patient.id) }}" class="btn btn-sm btn-warning">
+                                    <i class="bi bi-pencil"></i> 继续标注
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                <div class="col-12">
+                    <div class="alert alert-info">暂无标注中的口腔内图片</div>
                 </div>
                 {% endif %}
             </div>

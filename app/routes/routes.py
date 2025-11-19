@@ -1401,6 +1401,77 @@ def save_facial_annotations_unified(patient_id):
         print(f"[面部标注保存] 错误堆栈:\n{error_trace}")
         return jsonify({'success': False, 'message': f'保存失败: {str(e)}'}), 500
 
+@main.route('/patient/<int:patient_id>/facial_annotation/auto_annotate', methods=['POST'])
+@login_required
+def auto_annotate_lateral(patient_id):
+    """自动标注侧面照特征点（使用MMPose模型）"""
+    if not require_annotator():
+        return jsonify({'success': False, 'message': '仅标注人或管理员可使用自动标注'}), 403
+    
+    try:
+        from app.services.query_service import get_patient_by_id
+        from app.utils.mmpose_helper import predict_lateral_landmarks
+        import os
+        
+        patient = get_patient_by_id(patient_id)
+        
+        if not request.is_json:
+            return jsonify({'success': False, 'message': '请求格式错误，需要JSON数据'}), 400
+        
+        data = request.get_json()
+        image_id = data.get('image_id')
+        
+        if not image_id:
+            return jsonify({'success': False, 'message': '缺少image_id参数'}), 400
+        
+        # 查找图片
+        oral_image = None
+        for img in patient.oral_images:
+            if str(img.id) == str(image_id) and img.image_type == 'facial':
+                oral_image = img
+                break
+        
+        if not oral_image:
+            return jsonify({'success': False, 'message': '未找到指定的侧面照'}), 404
+        
+        if oral_image.photo_type != 'lateral':
+            return jsonify({'success': False, 'message': '自动标注仅支持侧面照'}), 400
+        
+        # 获取图片绝对路径
+        basedir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+        static_dir = os.path.join(basedir, 'static')
+        img_path = os.path.join(static_dir, oral_image.image_path)
+        
+        if not os.path.exists(img_path):
+            return jsonify({'success': False, 'message': f'图片文件不存在: {img_path}'}), 404
+        
+        # 调用模型预测
+        print(f'[自动标注] 开始预测图片: {img_path}')
+        landmarks = predict_lateral_landmarks(img_path)
+        
+        if not landmarks:
+            return jsonify({
+                'success': False, 
+                'message': '模型未能检测到特征点，请检查图片是否为侧面照或尝试手动标注'
+            }), 400
+        
+        # 返回预测结果
+        return jsonify({
+            'success': True,
+            'message': f'成功检测到 {len(landmarks)} 个特征点',
+            'landmarks': landmarks
+        })
+        
+    except Exception as e:
+        import traceback
+        error_trace = traceback.format_exc()
+        print(f'[自动标注] 错误: {type(e).__name__}: {str(e)}')
+        print(f'[自动标注] 错误堆栈:\n{error_trace}')
+        return jsonify({
+            'success': False,
+            'message': f'自动标注失败: {str(e)}'
+        }), 500
+
 @main.route('/patient/<int:patient_id>/facial_annotation/complete', methods=['POST'])
 @login_required
 def complete_facial_annotations(patient_id):
@@ -1408,43 +1479,15 @@ def complete_facial_annotations(patient_id):
     if not require_annotator():
         return jsonify({'success': False, 'message': '仅标注人或管理员可完成标注'}), 403
     
+    from app.services.annotation_service import complete_facial_annotations as complete_facial
+    
     patient = Patient.query.get_or_404(patient_id)
     
-    # 获取该患者的所有面部图片（统一标注）
-    facial_images = [img for img in patient.oral_images if img.image_type == 'facial']
-    
-    # 统一完成所有面部图片的标注
-    completed_count = 0
-    for img in facial_images:
-        # 如果还没有标注者，设置为当前用户
-        if not img.annotator_id:
-            img.annotator_id = current_user.id
-        
-        # 标记为完成并重置审核状态（允许被驳回的标注重新提交）
-        if not img.is_completed:
-            img.is_completed = True
-            img.review_status = 'pending'
-            img.reviewer_id = None
-            img.reviewed_at = None
-            img.review_notes = None
-            completed_count += 1
-        else:
-            # 即使已完成，也重置审核状态（允许被驳回的标注重新提交）
-            img.review_status = 'pending'
-            img.reviewer_id = None
-            img.reviewed_at = None
-            img.review_notes = None
-    
-    # 更新患者状态
-    if patient.status != 'in_progress' and patient.status != 'completed':
-        patient.status = 'in_progress'
-    
-    db.session.commit()
-    
-    # 检查是否所有标注都完成
-    check_and_update_patient_status(patient)
-    
-    return jsonify({'success': True, 'message': f'已完成 {len(facial_images)} 张面部图片的标注并已重新提交审核'})
+    success, message = complete_facial(patient, current_user.id)
+    if success:
+        return jsonify({'success': True, 'message': message})
+    else:
+        return jsonify({'success': False, 'message': message}), 403
 
 @main.route('/patient/<int:patient_id>/oral_annotation', methods=['GET'])
 @login_required
