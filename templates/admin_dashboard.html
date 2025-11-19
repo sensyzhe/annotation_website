@@ -190,6 +190,12 @@
                             <i class="bi bi-file-image"></i> 图片文件（PNG/JPG等）
                         </label>
                     </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="export_types" value="multilabel_masks" id="export_multilabel_masks">
+                        <label class="form-check-label" for="export_multilabel_masks">
+                            <i class="bi bi-layers"></i> 多头分割Mask（每个类别独立二值图）
+                        </label>
+                    </div>
                 </div>
                 
                 <button type="submit" class="btn btn-success" id="exportBtn">
@@ -200,6 +206,12 @@
             <p class="text-muted small mt-2">
                 <i class="bi bi-info-circle"></i> 提示：至少选择一种数据类型。只导出已审核通过的数据。
             </p>
+            <div class="alert alert-info mt-3" role="alert">
+                <i class="bi bi-lightbulb"></i> <strong>多头分割Mask说明：</strong><br>
+                选择此选项后，系统会根据标注的颜色自动将一张图片的所有标注拆分成多个独立的二值mask图。
+                每个类别（颜色）会生成一张独立的mask文件，格式为：<code>oral_image_N_mask_类别名_颜色.png</code><br>
+                例如：<code>oral_image_1_mask_tooth_disease_dc3545.png</code> 表示第1张图片的"牙体疾病"类别的mask。
+            </div>
         </div>
     </div>
     

@@ -2176,6 +2176,85 @@ def export_data():
                         
                         annotations_json = json.dumps(annotations_list, ensure_ascii=False, indent=2)
                         zf.writestr(patient_folder + f'oral_image_{idx+1}_annotations.json', annotations_json.encode('utf-8'))
+        
+        # 导出多头分割Mask（如果选择了multilabel_masks选项）
+        if 'multilabel_masks' in export_types:
+            from app.utils.mask_utils import generate_multilabel_masks
+            
+            for patient in approved_patients:
+                patient_folder = f"patient_{patient.internal_record_id or patient.id}/"
+                
+                for idx, oral_image in enumerate(patient.oral_images):
+                    # 检查是否应该导出此图片的mask
+                    should_export_mask = False
+                    if oral_image.image_type == 'facial' and 'facial' in export_types:
+                        should_export_mask = True
+                    elif (oral_image.image_type == 'intraoral' or oral_image.image_type is None) and 'intraoral' in export_types:
+                        should_export_mask = True
+                    
+                    if should_export_mask and oral_image.annotations:
+                        # 准备标注数据
+                        annotations_data = []
+                        for ann in oral_image.annotations:
+                            ann_data = {
+                                'annotation_type': ann.annotation_type,
+                                'color': ann.color,
+                                'points': json.loads(ann.points) if ann.points else [],
+                            }
+                            # 解析attributes JSON
+                            if ann.attributes:
+                                try:
+                                    attrs = json.loads(ann.attributes) if isinstance(ann.attributes, str) else ann.attributes
+                                    ann_data['attributes'] = attrs
+                                    # 从attributes中提取drawMode
+                                    if 'drawMode' in attrs:
+                                        ann_data['drawMode'] = attrs['drawMode']
+                                except (json.JSONDecodeError, TypeError):
+                                    ann_data['attributes'] = {}
+                            else:
+                                ann_data['attributes'] = {}
+                            
+                            annotations_data.append(ann_data)
+                        
+                        # 获取图片路径（使用与导出图片相同的逻辑）
+                        # 获取项目根目录（static文件夹所在目录）
+                        basedir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+                        static_dir = os.path.join(basedir, 'static')
+                        img_path = os.path.join(static_dir, oral_image.image_path)
+                        
+                        if os.path.exists(img_path) and annotations_data:
+                            try:
+                                # 生成多头mask
+                                mask_result = generate_multilabel_masks(img_path, annotations_data, output_format='bytes')
+                                
+                                # 将mask添加到ZIP文件
+                                for color_key, mask_bytes in mask_result['masks_by_color'].items():
+                                    # 获取对应的标注类型和颜色用于命名
+                                    category_name = 'unknown'
+                                    color_hex = f'#{color_key}'
+                                    for ann_data in annotations_data:
+                                        if ann_data.get('color'):
+                                            c = ann_data['color'].lstrip('#').upper()
+                                            if len(c) == 3:
+                                                c = ''.join([x*2 for x in c])
+                                            if c == color_key:
+                                                category_name = ann_data.get('annotation_type', 'unknown')
+                                                color_hex = ann_data.get('color', f'#{color_key}')
+                                                break
+                                    
+                                    # 清理文件名中的特殊字符
+                                    safe_color = color_hex.replace('#', '')
+                                    safe_category = category_name.replace('/', '_').replace('\\', '_')
+                                    
+                                    mask_filename = f'oral_image_{idx+1}_mask_{safe_category}_{safe_color}.png'
+                                    mask_bytes.seek(0)
+                                    zf.writestr(patient_folder + mask_filename, mask_bytes.read())
+                                    print(f"[导出] 已添加多头mask: {patient_folder}{mask_filename}")
+                                
+                            except Exception as e:
+                                print(f"[导出] 生成多头mask失败 (图片ID: {oral_image.id}): {str(e)}")
+                                import traceback
+                                print(f"[导出] 错误堆栈:\n{traceback.format_exc()}")
     
     memory_file.seek(0)
     

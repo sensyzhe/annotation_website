@@ -399,19 +399,79 @@ FacialAnnotationUnifiedSystem.prototype.drawLandmark = function(landmark, isSele
         this.currentCtx.stroke();
     }
     
-    // 绘制标签
+    // 绘制标签（显示缩写）
+    var abbreviation = this.getLandmarkAbbreviation(this.currentPhotoType, landmark.name);
+    
     this.currentCtx.font = 'bold 12px Arial';
     this.currentCtx.fillStyle = isSelected ? '#0066ff' : '#000000';
     this.currentCtx.strokeStyle = '#ffffff';
     this.currentCtx.lineWidth = 3;
     
-    var textWidth = this.currentCtx.measureText(landmark.name).width;
+    var textWidth = this.currentCtx.measureText(abbreviation).width;
     var textX = x - textWidth / 2;
     var textY = y - 15;
     
     // 绘制文字背景
-    this.currentCtx.strokeText(landmark.name, textX, textY);
-    this.currentCtx.fillText(landmark.name, textX, textY);
+    this.currentCtx.strokeText(abbreviation, textX, textY);
+    this.currentCtx.fillText(abbreviation, textX, textY);
+};
+
+// 特征点定义（全称和缩写）
+FacialAnnotationUnifiedSystem.prototype.landmarkDefinitions = {
+    frontal: [
+        {fullName: '左瞳孔中心点', abbreviation: '左瞳孔'},
+        {fullName: '右瞳孔中心点', abbreviation: '右瞳孔'},
+        {fullName: '左颧骨点', abbreviation: '左颧骨'},
+        {fullName: '右颧骨点', abbreviation: '右颧骨'},
+        {fullName: '左下颌角点', abbreviation: '左下颌角'},
+        {fullName: '右下颌角点', abbreviation: '右下颌角'},
+        {fullName: '左嘴角点', abbreviation: '左嘴角'},
+        {fullName: '右嘴角点', abbreviation: '右嘴角'},
+        {fullName: '颏点', abbreviation: '颏点'}
+    ],
+    lateral: [
+        {fullName: '眉间点', abbreviation: 'G'},
+        {fullName: '软组织鼻根点', abbreviation: 'N\''},
+        {fullName: '鼻梁点', abbreviation: 'Bri'},
+        {fullName: '鼻顶点', abbreviation: 'Prn'},
+        {fullName: '鼻小柱点', abbreviation: 'Cm'},
+        {fullName: '鼻中隔下点', abbreviation: 'Sn'},
+        {fullName: '软组织上牙槽座点', abbreviation: 'A\''},
+        {fullName: '上唇缘点', abbreviation: 'UL\''},
+        {fullName: '上唇突点', abbreviation: 'Ls'},
+        {fullName: '上口点', abbreviation: 'Stms'},
+        {fullName: '下口点', abbreviation: 'Stmi'},
+        {fullName: '下唇突点', abbreviation: 'Li'},
+        {fullName: '下唇缘点', abbreviation: 'LL\''},
+        {fullName: '颏唇沟点', abbreviation: 'Si'},
+        {fullName: '软组织颏前点', abbreviation: 'Pog\''},
+        {fullName: '软组织颏顶点', abbreviation: 'Gn\''},
+        {fullName: '软组织颏下点', abbreviation: 'Me\''}
+    ],
+    smile: [
+        {fullName: '左瞳孔中心点', abbreviation: '左瞳孔'},
+        {fullName: '右瞳孔中心点', abbreviation: '右瞳孔'},
+        {fullName: '左颧骨点', abbreviation: '左颧骨'},
+        {fullName: '右颧骨点', abbreviation: '右颧骨'},
+        {fullName: '左下颌角点', abbreviation: '左下颌角'},
+        {fullName: '右下颌角点', abbreviation: '右下颌角'},
+        {fullName: '左嘴角点', abbreviation: '左嘴角'},
+        {fullName: '右嘴角点', abbreviation: '右嘴角'},
+        {fullName: '颏点', abbreviation: '颏点'}
+    ]
+};
+
+// 获取特征点的缩写
+FacialAnnotationUnifiedSystem.prototype.getLandmarkAbbreviation = function(photoType, fullName) {
+    var landmarks = this.landmarkDefinitions[photoType];
+    if (!landmarks) return fullName;
+    
+    for (var i = 0; i < landmarks.length; i++) {
+        if (landmarks[i].fullName === fullName) {
+            return landmarks[i].abbreviation;
+        }
+    }
+    return fullName; // 如果找不到，返回原名称
 };
 
 // 更新特征点类型下拉框
@@ -419,41 +479,15 @@ FacialAnnotationUnifiedSystem.prototype.updateLandmarkTypeSelect = function(phot
     var select = $('#landmarkType');
     select.empty();
     
-    var options = [];
-    if (photoType === 'frontal') {
-        options = [
-            {value: '鼻尖', text: '鼻尖'},
-            {value: '人中', text: '人中'},
-            {value: '左口角', text: '左口角'},
-            {value: '右口角', text: '右口角'},
-            {value: '颏点', text: '颏点'},
-            {value: '左眼角', text: '左眼角'},
-            {value: '右眼角', text: '右眼角'}
-        ];
-    } else if (photoType === 'lateral') {
-        options = [
-            {value: '鼻根', text: '鼻根'},
-            {value: '鼻尖', text: '鼻尖'},
-            {value: '上唇点', text: '上唇点'},
-            {value: '下唇点', text: '下唇点'},
-            {value: '颏点', text: '颏点'},
-            {value: '耳屏', text: '耳屏'}
-        ];
-    } else if (photoType === 'smile') {
-        options = [
-            {value: '上牙龈线中点', text: '上牙龈线中点'},
-            {value: '下牙龈线中点', text: '下牙龈线中点'},
-            {value: '左笑线', text: '左笑线'},
-            {value: '右笑线', text: '右笑线'},
-            {value: '上中线', text: '上中线'},
-            {value: '下中线', text: '下中线'}
-        ];
-    }
+    var landmarks = this.landmarkDefinitions[photoType] || [];
     
-    for (var i = 0; i < options.length; i++) {
+    for (var i = 0; i < landmarks.length; i++) {
+        var landmark = landmarks[i];
+        // 显示格式：全称 (缩写)
+        var displayText = landmark.fullName + ' (' + landmark.abbreviation + ')';
         select.append($('<option>', {
-            value: options[i].value,
-            text: options[i].text
+            value: landmark.fullName,  // value存储全称
+            text: displayText
         }));
     }
 };
