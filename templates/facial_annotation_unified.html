@@ -111,6 +111,10 @@
                     <h6 class="mb-0"><i class="bi bi-image"></i> 面部图片标注区域</h6>
                 </div>
                 <div class="card-body">
+                    <!-- AI识别状态提示 -->
+                    <div class="alert alert-info d-none" id="ai-processing-alert">
+                        <i class="bi bi-hourglass-split"></i> <strong>正在AI识别中</strong>：当前图片正在AI识别中，请等待识别完成后再进行标注。
+                    </div>
                     <!-- 照片类型标签页 -->
                     <ul class="nav nav-tabs mb-3" id="photoTypeTabs" role="tablist">
                         {% if frontal_images %}
@@ -146,8 +150,18 @@
                                     <div class="list-group" id="frontal-image-list">
                                         {% for img in frontal_images %}
                                         <a href="#" class="list-group-item list-group-item-action image-list-item {% if loop.first %}active{% endif %}" 
-                                           data-image-id="{{ img.id }}" data-image-path="{{ url_for('static', filename=img.image_path) }}">
+                                           data-image-id="{{ img.id }}" data-image-path="{{ url_for('static', filename=img.image_path) }}"
+                                           data-ai-status="{{ img.ai_processing_status or 'pending' }}">
                                             正面照 #{{ loop.index }}
+                                            {% if img.ai_processing_status == 'processing' %}
+                                                <span class="badge bg-info float-end"><i class="bi bi-hourglass-split"></i> AI识别中</span>
+                                            {% elif img.ai_processing_status == 'pending' %}
+                                                <span class="badge bg-secondary float-end"><i class="bi bi-clock"></i> 等待识别</span>
+                                            {% elif img.ai_processing_status == 'completed' %}
+                                                <span class="badge bg-success float-end"><i class="bi bi-check-circle"></i> 已完成</span>
+                                            {% elif img.ai_processing_status == 'failed' %}
+                                                <span class="badge bg-danger float-end"><i class="bi bi-exclamation-triangle"></i> 识别失败</span>
+                                            {% endif %}
                                         </a>
                                         {% endfor %}
                                     </div>
@@ -171,8 +185,18 @@
                                     <div class="list-group" id="lateral-image-list">
                                         {% for img in lateral_images %}
                                         <a href="#" class="list-group-item list-group-item-action image-list-item {% if loop.first %}active{% endif %}" 
-                                           data-image-id="{{ img.id }}" data-image-path="{{ url_for('static', filename=img.image_path) }}">
+                                           data-image-id="{{ img.id }}" data-image-path="{{ url_for('static', filename=img.image_path) }}"
+                                           data-ai-status="{{ img.ai_processing_status or 'pending' }}">
                                             侧面照 #{{ loop.index }}
+                                            {% if img.ai_processing_status == 'processing' %}
+                                                <span class="badge bg-info float-end"><i class="bi bi-hourglass-split"></i> AI识别中</span>
+                                            {% elif img.ai_processing_status == 'pending' %}
+                                                <span class="badge bg-secondary float-end"><i class="bi bi-clock"></i> 等待识别</span>
+                                            {% elif img.ai_processing_status == 'completed' %}
+                                                <span class="badge bg-success float-end"><i class="bi bi-check-circle"></i> 已完成</span>
+                                            {% elif img.ai_processing_status == 'failed' %}
+                                                <span class="badge bg-danger float-end"><i class="bi bi-exclamation-triangle"></i> 识别失败</span>
+                                            {% endif %}
                                         </a>
                                         {% endfor %}
                                     </div>
@@ -196,8 +220,18 @@
                                     <div class="list-group" id="smile-image-list">
                                         {% for img in smile_images %}
                                         <a href="#" class="list-group-item list-group-item-action image-list-item {% if loop.first %}active{% endif %}" 
-                                           data-image-id="{{ img.id }}" data-image-path="{{ url_for('static', filename=img.image_path) }}">
+                                           data-image-id="{{ img.id }}" data-image-path="{{ url_for('static', filename=img.image_path) }}"
+                                           data-ai-status="{{ img.ai_processing_status or 'pending' }}">
                                             微笑照 #{{ loop.index }}
+                                            {% if img.ai_processing_status == 'processing' %}
+                                                <span class="badge bg-info float-end"><i class="bi bi-hourglass-split"></i> AI识别中</span>
+                                            {% elif img.ai_processing_status == 'pending' %}
+                                                <span class="badge bg-secondary float-end"><i class="bi bi-clock"></i> 等待识别</span>
+                                            {% elif img.ai_processing_status == 'completed' %}
+                                                <span class="badge bg-success float-end"><i class="bi bi-check-circle"></i> 已完成</span>
+                                            {% elif img.ai_processing_status == 'failed' %}
+                                                <span class="badge bg-danger float-end"><i class="bi bi-exclamation-triangle"></i> 识别失败</span>
+                                            {% endif %}
                                         </a>
                                         {% endfor %}
                                     </div>
@@ -236,26 +270,14 @@
                         <h6 class="mb-0"><i class="bi bi-geo-alt"></i> 特征点标记</h6>
                     </div>
                     <div class="card-body p-2">
+                        <div class="alert alert-info small mb-2" id="annotationHint" style="display: none;">
+                            <i class="bi bi-info-circle"></i> <strong>标注提示：</strong>按您看到的左右标注即可（图像左侧=左，图像右侧=右），系统会自动转换为医学标准。
+                        </div>
                         <div class="mb-2">
                             <label class="form-label small">选择特征点类型</label>
                             <select class="form-select form-select-sm" id="landmarkType">
                                 <!-- 动态加载，根据当前照片类型 -->
                             </select>
-                        </div>
-                        <div class="mb-2" id="autoFrontalContainer" style="display: none;">
-                            <button type="button" class="btn btn-sm btn-warning w-100" id="autoFrontalBtn">
-                                <i class="bi bi-stars"></i> AI提取正面特征点
-                            </button>
-                        </div>
-                        <div class="mb-2" id="autoAnnotateContainer" style="display: none;">
-                            <button type="button" class="btn btn-sm btn-success w-100" id="autoAnnotateBtn">
-                                <i class="bi bi-magic"></i> AI自动标注
-                            </button>
-                        </div>
-                        <div class="mb-2" id="autoLipContourContainer" style="display: none;">
-                            <button type="button" class="btn btn-sm btn-info w-100" id="autoLipContourBtn">
-                                <i class="bi bi-lips"></i> AI提取唇缘
-                            </button>
                         </div>
                         <div class="small text-muted">
                             已标记特征点: <span id="landmarkCount">0</span>
@@ -302,6 +324,7 @@ $(document).ready(function() {
         completeUrl: '{{ url_for("main.complete_facial_annotations", patient_id=patient.id) }}',
         autoAnnotateUrl: '{{ url_for("main.auto_annotate_lateral", patient_id=patient.id) }}',
         autoFrontalUrl: '{{ url_for("main.auto_frontal_landmarks", patient_id=patient.id) }}',
+        autoFrontal106Url: '{{ url_for("main.auto_frontal_landmarks_106", patient_id=patient.id) }}',
         autoLipContourUrl: '{{ url_for("main.auto_lip_contour", patient_id=patient.id) }}',
         redirectUrl: '{{ url_for("main.patient.patients") }}',
         frontalImages: {{ frontal_images|map(attribute='id')|list|tojson }},
@@ -321,20 +344,7 @@ $(document).ready(function() {
         }
     });
     
-    // 自动标注按钮
-    $('#autoAnnotateBtn').click(function() {
-        window.facialAnnotation.autoAnnotate();
-    });
-    
-    // 正面自动提取按钮
-    $('#autoFrontalBtn').click(function() {
-        window.facialAnnotation.autoFrontalFeatures();
-    });
-    
-    // 自动提取唇缘按钮
-    $('#autoLipContourBtn').click(function() {
-        window.facialAnnotation.autoLipContour();
-    });
+    // AI识别按钮已移除，所有识别在图片上传时自动完成
 });
 </script>
 {% endblock %}

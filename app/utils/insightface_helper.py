@@ -14,6 +14,27 @@ _face_app = None
 OUTER_LIP_INDICES = [52, 55, 56, 53, 59, 58, 61, 68, 67, 71, 63, 64]  # 外唇，按顺序首尾连接
 INNER_LIP_INDICES = [65, 54, 60, 57, 69, 70, 62, 66, 65]  # 内唇，按顺序首尾连接（65出现两次表示闭合）
 
+# 正面照特征点映射（106点索引 -> 特征点名称）
+# 注意：这些索引对应的是图像左右，需要根据x坐标转换为医学标准
+# 注意：颧骨点由MMPose正脸模型识别（前两个点），不在此映射中
+# 106点模型标准索引：
+# - 0: 颏点
+# - 16: 左下颌角点
+# - 18: 右下颌角点
+# - 38: 左瞳孔中心点
+# - 88: 右瞳孔中心点
+# - 52: 左嘴角点
+# - 61: 右嘴角点
+FRONTAL_106_MAPPING = {
+    38: '左瞳孔中心点',  # 需要根据x坐标判断
+    88: '右瞳孔中心点',  # 需要根据x坐标判断
+    16: '左下颌角点',    # 需要根据x坐标判断
+    18: '右下颌角点',    # 需要根据x坐标判断
+    52: '左嘴角点',      # 需要根据x坐标判断
+    61: '右嘴角点',      # 需要根据x坐标判断
+    0: '颏点'           # 不需要判断左右
+}
+
 
 def init_face_analyzer():
     """初始化InsightFace人脸分析器（单例模式）"""
@@ -334,6 +355,127 @@ def extract_lip_contours(image_path, smooth=True):
         
     except Exception as e:
         error_msg = f'提取唇缘失败: {str(e)}'
+        print(f'[InsightFace] {error_msg}')
+        import traceback
+        traceback.print_exc()
+        return {
+            'success': False,
+            'message': error_msg
+        }
+
+
+def extract_frontal_landmarks_106(image_path):
+    """
+    使用106点模型提取正面照特征点
+    
+    参数:
+        image_path: 图片路径（绝对路径）
+    
+    返回:
+        result: 字典，包含以下字段：
+            - 'success': bool, 是否成功
+            - 'message': str, 消息
+            - 'landmarks': list, 特征点列表，格式为 [{'name': '左瞳孔中心点', 'x': 0.5, 'y': 0.4}, ...]（相对坐标，医学标准）
+    """
+    try:
+        app = init_face_analyzer()
+        
+        img = cv2.imread(image_path)
+        if img is None:
+            return {
+                'success': False,
+                'message': f'无法读取图片: {image_path}'
+            }
+        
+        img_height, img_width = img.shape[:2]
+        
+        # 检测人脸 + 关键点
+        faces = app.get(img)
+        
+        if len(faces) == 0:
+            return {
+                'success': False,
+                'message': '未检测到人脸'
+            }
+        
+        face = faces[0]
+        landmarks = face.landmark_2d_106
+        
+        if landmarks is None or len(landmarks) < 106:
+            return {
+                'success': False,
+                'message': f'关键点数量不足（{len(landmarks) if landmarks is not None else 0} < 106）'
+            }
+        
+        # 提取特征点
+        extracted_landmarks = []
+        
+        # 先提取所有点（包括需要判断左右的点）
+        temp_landmarks = {}
+        for idx, landmark_name in FRONTAL_106_MAPPING.items():
+            if idx < len(landmarks):
+                kpt = landmarks[idx]
+                if kpt[0] > 0 and kpt[1] > 0:
+                    temp_landmarks[landmark_name] = {
+                        'x': float(kpt[0] / img_width),
+                        'y': float(kpt[1] / img_height),
+                        'abs_x': kpt[0]  # 保存绝对x坐标用于判断左右
+                    }
+        
+        # 对于左右对称的特征点，根据x坐标转换为医学标准
+        # 医学标准：图像左侧（x小）= 右（患者右侧），图像右侧（x大）= 左（患者左侧）
+        # 如果模型输出的索引38对应"左瞳孔"，但实际在图像左侧（x小），则需要交换为"右瞳孔"
+        
+        # 瞳孔点（索引38=左瞳孔，94=右瞳孔）
+        if '左瞳孔中心点' in temp_landmarks and '右瞳孔中心点' in temp_landmarks:
+            left_eye = temp_landmarks['左瞳孔中心点']
+            right_eye = temp_landmarks['右瞳孔中心点']
+            # 如果"左瞳孔"的x坐标小于"右瞳孔"，说明"左瞳孔"在图像左侧，需要交换
+            if left_eye['abs_x'] < right_eye['abs_x']:
+                # 交换名称和坐标
+                temp_landmarks['左瞳孔中心点'], temp_landmarks['右瞳孔中心点'] = \
+                    temp_landmarks['右瞳孔中心点'], temp_landmarks['左瞳孔中心点']
+                print(f'[InsightFace] (正面106点) 交换瞳孔点：左瞳孔x={left_eye["abs_x"]:.1f}, 右瞳孔x={right_eye["abs_x"]:.1f}')
+        
+        # 下颌角点（索引16=左下颌角，18=右下颌角）
+        if '左下颌角点' in temp_landmarks and '右下颌角点' in temp_landmarks:
+            left_jaw = temp_landmarks['左下颌角点']
+            right_jaw = temp_landmarks['右下颌角点']
+            # 如果"左下颌角"的x坐标小于"右下颌角"，说明"左下颌角"在图像左侧，需要交换
+            if left_jaw['abs_x'] < right_jaw['abs_x']:
+                temp_landmarks['左下颌角点'], temp_landmarks['右下颌角点'] = \
+                    temp_landmarks['右下颌角点'], temp_landmarks['左下颌角点']
+                print(f'[InsightFace] (正面106点) 交换下颌角点：左下颌角x={left_jaw["abs_x"]:.1f}, 右下颌角x={right_jaw["abs_x"]:.1f}')
+        
+        # 嘴角点（索引52=左嘴角，61=右嘴角）
+        if '左嘴角点' in temp_landmarks and '右嘴角点' in temp_landmarks:
+            left_corner = temp_landmarks['左嘴角点']
+            right_corner = temp_landmarks['右嘴角点']
+            # 如果"左嘴角"的x坐标小于"右嘴角"，说明"左嘴角"在图像左侧，需要交换
+            if left_corner['abs_x'] < right_corner['abs_x']:
+                temp_landmarks['左嘴角点'], temp_landmarks['右嘴角点'] = \
+                    temp_landmarks['右嘴角点'], temp_landmarks['左嘴角点']
+                print(f'[InsightFace] (正面106点) 交换嘴角点：左嘴角x={left_corner["abs_x"]:.1f}, 右嘴角x={right_corner["abs_x"]:.1f}')
+        
+        # 注意：颧骨点由MMPose正脸模型识别，不在此处理
+        
+        # 转换为最终格式（移除abs_x）
+        for landmark_name, landmark_data in temp_landmarks.items():
+            extracted_landmarks.append({
+                'name': landmark_name,
+                'x': landmark_data['x'],
+                'y': landmark_data['y']
+            })
+        
+        print(f'[InsightFace] (正面106点) 成功提取 {len(extracted_landmarks)} 个特征点')
+        return {
+            'success': True,
+            'message': f'成功提取 {len(extracted_landmarks)} 个正面特征点',
+            'landmarks': extracted_landmarks
+        }
+        
+    except Exception as e:
+        error_msg = f'提取正面特征点失败: {str(e)}'
         print(f'[InsightFace] {error_msg}')
         import traceback
         traceback.print_exc()

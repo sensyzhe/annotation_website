@@ -45,11 +45,54 @@ def get_pending_medical_records():
 
 
 def get_pending_oral_images():
-    """获取所有待标注的口腔图片（未分配标注者且未完成标注）"""
-    return OralImage.query.filter(
+    """获取所有待标注的口腔图片（未分配标注者且未完成标注）
+    所有图片都显示，包括正在AI识别中的面部图片
+    在查询时自动处理pending状态的面部图片（最可靠的方法）
+    """
+    from sqlalchemy import or_
+    
+    # 先查询pending状态的面部图片并自动处理
+    try:
+        from app.services.facial_ai_service import auto_process_facial_image
+        
+        pending_facial = OralImage.query.filter(
+            OralImage.image_type == 'facial',
+            OralImage.ai_processing_status == 'pending',
+            OralImage.annotator_id.is_(None),
+            OralImage.is_completed.is_(False)
+        ).order_by(OralImage.created_at.asc()).limit(10).all()  # 每次最多处理10张，避免阻塞
+        
+        if pending_facial:
+            print(f'[待标注查询] 发现 {len(pending_facial)} 张pending面部图片，开始自动处理...')
+            for img in pending_facial:
+                try:
+                    result = auto_process_facial_image(img.id)
+                    if result:
+                        print(f'[待标注查询] ✅ 图片 {img.id} 处理成功')
+                    else:
+                        print(f'[待标注查询] ❌ 图片 {img.id} 处理失败')
+                except Exception as e:
+                    print(f'[待标注查询] ⚠️ 图片 {img.id} 处理异常: {e}')
+    except Exception as e:
+        print(f'[待标注查询] ⚠️ 自动处理pending图片时出错: {e}')
+    
+    # 查询所有待标注图片
+    result = OralImage.query.filter(
         OralImage.annotator_id.is_(None),
         OralImage.is_completed.is_(False)  # 排除已完成的图片
     ).order_by(OralImage.created_at.desc()).all()
+    
+    # 调试信息
+    facial_count = len([img for img in result if img.image_type == 'facial'])
+    intraoral_count = len([img for img in result if img.image_type == 'intraoral'])
+    processing_count = len([img for img in result if img.image_type == 'facial' and img.ai_processing_status == 'processing'])
+    pending_count = len([img for img in result if img.image_type == 'facial' and img.ai_processing_status == 'pending'])
+    completed_count = len([img for img in result if img.image_type == 'facial' and img.ai_processing_status == 'completed'])
+    
+    print(f'[待标注查询] 返回 {len(result)} 张图片（面部: {facial_count}, 口腔内: {intraoral_count}）')
+    print(f'  [面部图片状态] processing: {processing_count}, pending: {pending_count}, completed: {completed_count}')
+    
+    return result
 
 
 def group_pending_images_by_patient(pending_images):

@@ -279,6 +279,7 @@ class OralImage(db.Model):
     image_type = db.Column(db.String(20), default='intraoral')  # 图片类型：facial(面部图片), intraoral(口腔内图片)
     photo_type = db.Column(db.String(50))  # 面部图片子类型：frontal(正面照), lateral(侧面照), smile(微笑照)；口腔内为null
     is_completed = db.Column(db.Boolean, default=False)  # 是否完成标注
+    ai_processing_status = db.Column(db.String(20), default='pending')  # AI识别状态：pending(待处理), processing(处理中), completed(已完成), failed(失败)
     # 审核字段
     review_status = db.Column(db.String(20), default=None)  # None(未完成), pending(待审核), approved(已通过), rejected(已驳回)
     reviewer_id = db.Column(db.Integer, db.ForeignKey('user.id'))

@@ -13,6 +13,7 @@ function FacialAnnotationUnifiedSystem(config) {
     this.completeUrl = config.completeUrl;
     this.autoAnnotateUrl = config.autoAnnotateUrl;
     this.autoFrontalUrl = config.autoFrontalUrl;
+    this.autoFrontal106Url = config.autoFrontal106Url;
     this.autoLipContourUrl = config.autoLipContourUrl;
     
     // 当前状态
@@ -80,6 +81,49 @@ function FacialAnnotationUnifiedSystem(config) {
     this.init();
 }
 
+// 左右镜像映射表（用于在标注界面和医学标准之间转换）
+// 标注界面：用户按直觉标注（图像左侧=左，图像右侧=右）
+// 医学标准：按患者自身左右（图像左侧=右，图像右侧=左）
+FacialAnnotationUnifiedSystem.prototype.leftRightMapping = {
+    // 正面照需要镜像的特征点
+    '左瞳孔中心点': '右瞳孔中心点',
+    '右瞳孔中心点': '左瞳孔中心点',
+    '左颧骨点': '右颧骨点',
+    '右颧骨点': '左颧骨点',
+    '左下颌角点': '右下颌角点',
+    '右下颌角点': '左下颌角点',
+    '左嘴角点': '右嘴角点',
+    '右嘴角点': '左嘴角点'
+};
+
+// 将标注界面的左右转换为医学标准（保存时调用）
+// 用户标注的"左"（图像左侧）→ 医学标准的"右"（患者右侧）
+FacialAnnotationUnifiedSystem.prototype.convertToMedicalStandard = function(landmark) {
+    var mappedName = this.leftRightMapping[landmark.name];
+    if (mappedName) {
+        return {
+            name: mappedName,
+            x: landmark.x,
+            y: landmark.y
+        };
+    }
+    return landmark; // 不需要转换的特征点直接返回
+};
+
+// 将医学标准的左右转换为标注界面显示（加载时调用）
+// 医学标准的"左"（患者左侧）→ 显示用的"右"（图像右侧）
+FacialAnnotationUnifiedSystem.prototype.convertToDisplayStandard = function(landmark) {
+    var mappedName = this.leftRightMapping[landmark.name];
+    if (mappedName) {
+        return {
+            name: mappedName,
+            x: landmark.x,
+            y: landmark.y
+        };
+    }
+    return landmark; // 不需要转换的特征点直接返回
+};
+
 // 初始化
 FacialAnnotationUnifiedSystem.prototype.init = function() {
     this.initTabs();
@@ -110,30 +154,17 @@ FacialAnnotationUnifiedSystem.prototype.initTabs = function() {
 FacialAnnotationUnifiedSystem.prototype.switchPhotoType = function(photoType) {
     this.currentPhotoType = photoType;
     
+    // 显示/隐藏标注提示（仅正面照需要）
+    if (photoType === 'frontal') {
+        $('#annotationHint').show();
+    } else {
+        $('#annotationHint').hide();
+    }
+    
     // 更新特征点类型下拉框
     this.updateLandmarkTypeSelect(photoType);
     
-    // 显示/隐藏自动标注按钮
-    if (photoType === 'lateral') {
-        // 侧面照：显示MMPose自动标注
-        $('#autoAnnotateContainer').show();
-        $('#autoFrontalContainer').hide();
-        $('#autoLipContourContainer').hide();
-    } else if (photoType === 'smile') {
-        // 微笑照：显示唇缘提取（只提取唇轮廓，牙部特征点需手动标注）
-        $('#autoAnnotateContainer').hide();
-        $('#autoFrontalContainer').hide();
-        $('#autoLipContourContainer').show();
-    } else if (photoType === 'frontal') {
-        // 正面照：显示正面特征点提取按钮
-        $('#autoAnnotateContainer').hide();
-        $('#autoLipContourContainer').hide();
-        $('#autoFrontalContainer').show();
-    } else {
-        $('#autoAnnotateContainer').hide();
-        $('#autoFrontalContainer').hide();
-        $('#autoLipContourContainer').hide();
-    }
+    // AI识别按钮已移除，所有识别在图片上传时自动完成
     
     // 初始化当前类型的第一个图片
     var imageList = $('#' + photoType + '-image-list .image-list-item.active');
@@ -194,6 +225,29 @@ FacialAnnotationUnifiedSystem.prototype.switchImage = function(photoType, imageI
     this.currentCtx = this.currentCanvas.getContext('2d');
     this.currentImage = document.getElementById(imageElementId);
     
+    // 检查AI识别状态
+    var imageListItem = $('.image-list-item[data-image-id="' + imageId + '"]');
+    var aiStatus = imageListItem.data('ai-status') || 'pending';
+    var isProcessing = aiStatus === 'processing' || aiStatus === 'pending';
+    
+    // 显示/隐藏AI识别提示
+    var alertElement = $('#ai-processing-alert');
+    if (isProcessing) {
+        alertElement.removeClass('d-none');
+        // 禁用Canvas交互
+        if (this.currentCanvas) {
+            this.currentCanvas.style.pointerEvents = 'none';
+            this.currentCanvas.style.opacity = '0.6';
+        }
+    } else {
+        alertElement.addClass('d-none');
+        // 启用Canvas交互
+        if (this.currentCanvas) {
+            this.currentCanvas.style.pointerEvents = 'auto';
+            this.currentCanvas.style.opacity = '1';
+        }
+    }
+    
     // 确保当前图片有标注数据
     if (!this.annotations[imageId]) {
         this.annotations[imageId] = {
@@ -217,8 +271,10 @@ FacialAnnotationUnifiedSystem.prototype.switchImage = function(photoType, imageI
         };
     }
     
-    // 绑定Canvas事件
-    this.initCanvasEvents();
+    // 绑定Canvas事件（只有在非处理状态时才绑定）
+    if (!isProcessing) {
+        this.initCanvasEvents();
+    }
     
     // 更新表单（加载当前图片的表单数据）
     this.updateForm(photoType);
@@ -545,15 +601,15 @@ FacialAnnotationUnifiedSystem.prototype.landmarkDefinitions = {
         {fullName: '软组织颏下点', abbreviation: 'Me\''}
     ],
     smile: [
-        {fullName: '牙部特征点1(最左侧)', abbreviation: '1'},
-        {fullName: '牙部特征点2（偏左侧）', abbreviation: '2'},
-        {fullName: '牙部特征点3（中线）', abbreviation: '3'},
-        {fullName: '牙部特征点4（偏右侧）', abbreviation: '4'},
-        {fullName: '牙部特征点5(最右侧)', abbreviation: '5'}
+        {fullName: '牙部特征点1', abbreviation: '1', description: '最左侧'},
+        {fullName: '牙部特征点2', abbreviation: '2', description: '偏左侧'},
+        {fullName: '牙部特征点3', abbreviation: '3', description: '中线'},
+        {fullName: '牙部特征点4', abbreviation: '4', description: '偏右侧'},
+        {fullName: '牙部特征点5', abbreviation: '5', description: '最右侧'}
     ]
 };
 
-// 获取特征点的缩写
+// 获取特征点的缩写（画布上显示用，不包含描述）
 FacialAnnotationUnifiedSystem.prototype.getLandmarkAbbreviation = function(photoType, fullName) {
     var landmarks = this.landmarkDefinitions[photoType];
     if (!landmarks) return fullName;
@@ -561,6 +617,24 @@ FacialAnnotationUnifiedSystem.prototype.getLandmarkAbbreviation = function(photo
     for (var i = 0; i < landmarks.length; i++) {
         if (landmarks[i].fullName === fullName) {
             return landmarks[i].abbreviation;
+        }
+    }
+    return fullName; // 如果找不到，返回原名称
+};
+
+// 获取特征点的显示文本（选项和列表用，包含描述）
+FacialAnnotationUnifiedSystem.prototype.getLandmarkDisplayText = function(photoType, fullName) {
+    var landmarks = this.landmarkDefinitions[photoType];
+    if (!landmarks) return fullName;
+    
+    for (var i = 0; i < landmarks.length; i++) {
+        if (landmarks[i].fullName === fullName) {
+            // 如果有description，显示为"全称(描述)"，否则显示"全称 (缩写)"
+            if (landmarks[i].description) {
+                return fullName + '(' + landmarks[i].description + ')';
+            } else {
+                return fullName + ' (' + landmarks[i].abbreviation + ')';
+            }
         }
     }
     return fullName; // 如果找不到，返回原名称
@@ -591,8 +665,8 @@ FacialAnnotationUnifiedSystem.prototype.updateLandmarkTypeSelect = function(phot
     
     for (var i = 0; i < landmarks.length; i++) {
         var landmark = landmarks[i];
-        // 显示格式：全称 (缩写)
-        var displayText = landmark.fullName + ' (' + landmark.abbreviation + ')';
+        // 使用统一的显示文本函数
+        var displayText = this.getLandmarkDisplayText(photoType, landmark.fullName);
         
         // 检查是否已标记
         var isMarked = markedLandmarks.indexOf(landmark.fullName) >= 0;
@@ -649,10 +723,12 @@ FacialAnnotationUnifiedSystem.prototype.updateLandmarksList = function() {
     for (var i = 0; i < landmarkPoints.length; i++) {
         var landmark = landmarkPoints[i];
         var selected = i === this.selectedLandmarkIndex ? 'border-primary bg-light' : '';
+        // 使用显示文本函数，显示带描述的文本
+        var displayText = this.getLandmarkDisplayText(this.currentPhotoType, landmark.name);
         html += '<div class="card mb-1 ' + selected + '" style="cursor: pointer;" onclick="window.facialAnnotation.selectLandmark(' + i + '); event.stopPropagation();">';
         html += '  <div class="card-body p-2">';
         html += '    <div class="d-flex justify-content-between align-items-center">';
-        html += '      <span class="small">' + landmark.name + '</span>';
+        html += '      <span class="small">' + displayText + '</span>';
         html += '      <button class="btn btn-sm btn-outline-danger" onclick="window.facialAnnotation.deleteLandmark(' + i + '); event.stopPropagation();">';
         html += '        <i class="bi bi-trash"></i>';
         html += '      </button>';
@@ -1202,10 +1278,19 @@ FacialAnnotationUnifiedSystem.prototype.loadAnnotations = function() {
                 if (response.annotations_by_image) {
                     for (var imageId in response.annotations_by_image) {
                         var imageIdStr = String(imageId);  // 统一转换为字符串
+                        
+                        // 加载时：将医学标准的左右转换为标注界面显示
+                        var displayLandmarks = [];
+                        var medicalLandmarks = response.annotations_by_image[imageId].landmark_points || [];
+                        for (var i = 0; i < medicalLandmarks.length; i++) {
+                            displayLandmarks.push(self.convertToDisplayStandard(medicalLandmarks[i]));
+                        }
+                        
                         self.annotations[imageIdStr] = {
-                            landmark_points: response.annotations_by_image[imageId].landmark_points || [],
+                            landmark_points: displayLandmarks,
                             annotation_data: response.annotations_by_image[imageId].annotation_data || {},
-                            photo_type: response.annotations_by_image[imageId].photo_type || self.imagePhotoTypes[imageIdStr]
+                            photo_type: response.annotations_by_image[imageId].photo_type || self.imagePhotoTypes[imageIdStr],
+                            lip_contours: response.annotations_by_image[imageId].lip_contours || null  // 加载唇边缘数据
                         };
                     }
                 } else {
@@ -1310,8 +1395,16 @@ FacialAnnotationUnifiedSystem.prototype.saveAnnotations = function(showAlert) {
         var hasLandmarks = ann.landmark_points && ann.landmark_points.length > 0;
         var hasAnnotationData = ann.annotation_data && Object.keys(ann.annotation_data).length > 0;
         if (hasLandmarks || hasAnnotationData) {
+            // 保存时：将标注界面的左右转换为医学标准
+            var medicalLandmarks = [];
+            if (ann.landmark_points && ann.landmark_points.length > 0) {
+                for (var i = 0; i < ann.landmark_points.length; i++) {
+                    medicalLandmarks.push(this.convertToMedicalStandard(ann.landmark_points[i]));
+                }
+            }
+            
             annotationsByImage[imageId] = {
-                landmark_points: ann.landmark_points || [],
+                landmark_points: medicalLandmarks,
                 annotation_data: ann.annotation_data || {},
                 photo_type: ann.photo_type || this.imagePhotoTypes[imageId]
             };
@@ -1677,14 +1770,15 @@ FacialAnnotationUnifiedSystem.prototype.autoFrontalFeatures = function() {
                     return point.name !== '左颧骨点' && point.name !== '右颧骨点';
                 });
                 
-                // 添加新的颧骨点
+                // 添加新的颧骨点（AI返回的是医学标准，需要转换为显示标准）
                 for (var i = 0; i < response.landmarks.length; i++) {
                     var landmark = response.landmarks[i];
-                    self.annotations[imageIdStr].landmark_points.push({
+                    var displayLandmark = self.convertToDisplayStandard({
                         name: landmark.name,
                         x: landmark.x,
                         y: landmark.y
                     });
+                    self.annotations[imageIdStr].landmark_points.push(displayLandmark);
                 }
                 
                 self.redrawCanvas();
@@ -1707,6 +1801,111 @@ FacialAnnotationUnifiedSystem.prototype.autoFrontalFeatures = function() {
                 errorMsg = '网络错误，请检查网络连接';
             } else {
                 errorMsg = '正面特征点提取失败：' + error + ' (状态码: ' + xhr.status + ')';
+            }
+            alert(errorMsg);
+        }
+    });
+};
+
+// 使用106点模型自动提取正面照特征点
+FacialAnnotationUnifiedSystem.prototype.autoFrontalFeatures106 = function() {
+    var self = this;
+    
+    if (!this.currentImageId) {
+        alert('请先选择一张正面照');
+        return;
+    }
+    
+    if (this.currentPhotoType !== 'frontal') {
+        alert('自动提取仅支持正面照');
+        return;
+    }
+    
+    // 检查是否已有特征点
+    var imageIdStr = String(this.currentImageId);
+    var currentImageData = this.annotations[imageIdStr];
+    var hasExistingLandmarks = false;
+    var existingNames = [];
+    if (currentImageData && currentImageData.landmark_points) {
+        for (var i = 0; i < currentImageData.landmark_points.length; i++) {
+            var name = currentImageData.landmark_points[i].name;
+            if (['左瞳孔中心点', '右瞳孔中心点', '左下颌角点', '右下颌角点', '左嘴角点', '右嘴角点', '颏点'].indexOf(name) >= 0) {
+                hasExistingLandmarks = true;
+                existingNames.push(name);
+            }
+        }
+    }
+    
+    var confirmMsg = '是否使用106点模型自动提取正面照特征点？\n将提取：左/右瞳孔、左/右下颌角、左/右嘴角、颏点';
+    if (hasExistingLandmarks) {
+        confirmMsg = '当前图片已有以下特征点：' + existingNames.join('、') + '\n自动提取将覆盖这些特征点。是否继续？';
+    }
+    
+    if (!confirm(confirmMsg)) {
+        return;
+    }
+    
+    var btn = $('#autoFrontal106Btn');
+    var originalText = btn.html();
+    btn.prop('disabled', true);
+    btn.html('<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> 提取中...');
+    
+    $.ajax({
+        url: this.autoFrontal106Url,
+        type: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({
+            image_id: this.currentImageId
+        }),
+        success: function(response) {
+            btn.prop('disabled', false);
+            btn.html(originalText);
+            
+            if (response.success && response.landmarks) {
+                if (!self.annotations[imageIdStr]) {
+                    self.annotations[imageIdStr] = {
+                        landmark_points: [],
+                        annotation_data: {},
+                        photo_type: self.currentPhotoType
+                    };
+                }
+                
+                // 移除旧的正面特征点（保留其他特征点如颧骨点）
+                self.annotations[imageIdStr].landmark_points = self.annotations[imageIdStr].landmark_points.filter(function(point) {
+                    return ['左瞳孔中心点', '右瞳孔中心点', '左下颌角点', '右下颌角点', '左嘴角点', '右嘴角点', '颏点'].indexOf(point.name) < 0;
+                });
+                
+                // 添加新的特征点（AI返回的是医学标准，需要转换为显示标准）
+                for (var i = 0; i < response.landmarks.length; i++) {
+                    var landmark = response.landmarks[i];
+                    var displayLandmark = self.convertToDisplayStandard({
+                        name: landmark.name,
+                        x: landmark.x,
+                        y: landmark.y
+                    });
+                    self.annotations[imageIdStr].landmark_points.push(displayLandmark);
+                }
+                
+                self.redrawCanvas();
+                self.updateLandmarksList();
+                self.updateLandmarkTypeSelect(self.currentPhotoType);
+                
+                alert('106点模型提取成功！已更新 ' + response.landmarks.length + ' 个特征点。');
+            } else {
+                alert('106点模型提取失败：' + (response.message || '未知错误'));
+            }
+        },
+        error: function(xhr, status, error) {
+            btn.prop('disabled', false);
+            btn.html(originalText);
+            
+            var errorMsg = '106点模型提取失败，请重试';
+            if (xhr.responseJSON && xhr.responseJSON.message) {
+                errorMsg = '106点模型提取失败：' + xhr.responseJSON.message;
+            } else if (xhr.status === 0) {
+                errorMsg = '网络错误，请检查网络连接';
+            } else {
+                errorMsg = '106点模型提取失败：' + error + ' (状态码: ' + xhr.status + ')';
             }
             alert(errorMsg);
         }

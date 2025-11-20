@@ -115,6 +115,9 @@ def init_frontal_models():
     print(f'[MMPose] (正脸) 使用设备: {_frontal_device}')
 
     try:
+        # 先设置mmdet的scope，确保PackDetInputs等transform可用
+        init_default_scope('mmdet')
+        
         current_dir = os.path.dirname(os.path.abspath(__file__))
         project_root = os.path.dirname(os.path.dirname(current_dir))
         mmpose_dir = os.path.join(project_root, 'mmpose')
@@ -128,6 +131,9 @@ def init_frontal_models():
             device=_frontal_device
         )
 
+        # 初始化pose estimator前，切换到mmpose scope
+        init_default_scope('mmpose')
+        
         pose_config = os.path.join(mmpose_dir, 'mmpose_data/rtmpose_zhenglian.py')
         pose_checkpoint = os.path.join(mmpose_dir, 'mmpose_data/checkpoint/rtmpose_zhenglian.pth')
 
@@ -138,7 +144,6 @@ def init_frontal_models():
             cfg_options={'model': {'test_cfg': {'output_heatmaps': True}}}
         )
 
-        init_default_scope(_frontal_detector.cfg.get('default_scope', 'mmdet'))
         print('[MMPose] 正脸模型加载成功')
         return _frontal_detector, _frontal_pose_estimator, _frontal_device
     except Exception as e:
@@ -246,21 +251,44 @@ def predict_frontal_landmarks(image_path, confidence_threshold=0.5):
             return []
 
         img_height, img_width = img.shape[:2]
+        print(f'[MMPose] (正脸) 图片尺寸: {img_width}x{img_height}')
 
+        # 调用inference_detector前，确保使用mmdet scope
+        init_default_scope('mmdet')
         detect_result = inference_detector(detector, image_path)
         pred_instance = detect_result.pred_instances.cpu().numpy()
+        
+        # 输出所有检测结果的信息
+        if len(pred_instance.scores) > 0:
+            print(f'[MMPose] (正脸) 检测到 {len(pred_instance.scores)} 个候选目标')
+            print(f'[MMPose] (正脸) 置信度范围: {pred_instance.scores.min():.3f} - {pred_instance.scores.max():.3f}')
+            print(f'[MMPose] (正脸) 标签: {np.unique(pred_instance.labels)}')
+        
         bboxes = np.concatenate((pred_instance.bboxes, pred_instance.scores[:, None]), axis=1)
         bboxes = bboxes[np.logical_and(pred_instance.labels == 0, pred_instance.scores > confidence_threshold)]
 
+        # 如果使用默认阈值检测失败，尝试降低阈值
+        if len(bboxes) == 0 and confidence_threshold >= 0.3:
+            print(f'[MMPose] (正脸) 使用阈值 {confidence_threshold} 未检测到目标，尝试降低阈值到 0.3')
+            confidence_threshold = 0.3
+            bboxes = np.concatenate((pred_instance.bboxes, pred_instance.scores[:, None]), axis=1)
+            bboxes = bboxes[np.logical_and(pred_instance.labels == 0, pred_instance.scores > confidence_threshold)]
+        
         if len(bboxes) == 0:
             print(f'[MMPose] (正脸) 未检测到目标，置信度阈值: {confidence_threshold}')
+            if len(pred_instance.scores) > 0:
+                print(f'[MMPose] (正脸) 最高置信度: {pred_instance.scores.max():.3f}')
             return []
 
+        print(f'[MMPose] (正脸) 过滤后检测框数量: {len(bboxes)}')
         bboxes = bboxes[nms(bboxes, 0.3)][:, :4].astype('int')
         if len(bboxes) == 0:
             print(f'[MMPose] (正脸) NMS后无有效检测框')
             return []
 
+        print(f'[MMPose] (正脸) NMS后检测框数量: {len(bboxes)}')
+        # 调用inference_topdown前，确保使用mmpose scope
+        init_default_scope('mmpose')
         pose_results = inference_topdown(pose_estimator, image_path, bboxes[:1])
         data_samples = merge_data_samples(pose_results)
 
@@ -269,20 +297,54 @@ def predict_frontal_landmarks(image_path, confidence_threshold=0.5):
             return []
 
         keypoints = data_samples.pred_instances.keypoints[0].astype('int')
+        print(f'[MMPose] (正脸) 检测到 {len(keypoints)} 个关键点')
 
         landmarks = []
+        # 先收集所有特征点
+        temp_landmarks = {}
         for model_idx, landmark_name in FRONTAL_LANDMARK_MAPPING.items():
             if model_idx < len(keypoints):
                 kpt = keypoints[model_idx]
                 if kpt[0] > 0 and kpt[1] > 0:
                     relative_x = kpt[0] / img_width
                     relative_y = kpt[1] / img_height
-                    landmarks.append({
+                    temp_landmarks[model_idx] = {
                         'name': landmark_name,
                         'x': relative_x,
-                        'y': relative_y
-                    })
+                        'y': relative_y,
+                        'abs_x': kpt[0]  # 保存绝对x坐标用于判断左右
+                    }
                     print(f'[MMPose] (正脸) 检测到特征点: {landmark_name} ({relative_x:.3f}, {relative_y:.3f})')
+                else:
+                    print(f'[MMPose] (正脸) 特征点 {landmark_name} 坐标无效: ({kpt[0]}, {kpt[1]})')
+        
+        # 对于左右对称的特征点，根据x坐标自动判断并转换为医学标准
+        # 医学标准：图像左侧（x小）= 右颧骨（患者右侧），图像右侧（x大）= 左颧骨（患者左侧）
+        if 0 in temp_landmarks and 1 in temp_landmarks:
+            # 模型输出的索引0和1是颧骨点
+            kpt0 = temp_landmarks[0]
+            kpt1 = temp_landmarks[1]
+            
+            # 根据x坐标判断：x坐标大的在图像右侧，应该是左颧骨（患者左侧）
+            if kpt0['abs_x'] > kpt1['abs_x']:
+                # 索引0在右侧，应该是左颧骨（患者左侧）
+                kpt0['name'] = '左颧骨点'
+                kpt1['name'] = '右颧骨点'
+            else:
+                # 索引1在右侧，应该是左颧骨（患者左侧）
+                kpt0['name'] = '右颧骨点'
+                kpt1['name'] = '左颧骨点'
+            
+            print(f'[MMPose] (正脸) 自动判断左右：索引0={kpt0["name"]}, 索引1={kpt1["name"]}')
+        
+        # 转换为最终格式（移除abs_x）
+        for model_idx in sorted(temp_landmarks.keys()):
+            landmark = temp_landmarks[model_idx]
+            landmarks.append({
+                'name': landmark['name'],
+                'x': landmark['x'],
+                'y': landmark['y']
+            })
 
         print(f'[MMPose] (正脸) 成功检测到 {len(landmarks)} 个特征点')
         return landmarks

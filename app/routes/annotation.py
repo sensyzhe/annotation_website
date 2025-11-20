@@ -76,6 +76,17 @@ def annotate_facial_unified(patient_id):
         flash('该病人没有面部图片', 'danger')
         return redirect(url_for('main.view_patient', patient_id=patient_id))
     
+    # 检查是否有正在AI识别中的图片
+    processing_images = [img for img in facial_images if img.ai_processing_status in ['processing', 'pending']]
+    if processing_images:
+        processing_info = []
+        for img in processing_images:
+            photo_type = '正面照' if img.photo_type == 'frontal' else ('侧面照' if img.photo_type == 'lateral' else '微笑照')
+            status_text = 'AI识别中' if img.ai_processing_status == 'processing' else '等待AI识别'
+            processing_info.append(f'{photo_type}（{status_text}）')
+        
+        flash(f'以下图片正在AI识别中，请等待识别完成后再进行标注：{", ".join(processing_info)}', 'info')
+    
     return render_template('facial_annotation_unified.html', patient=patient, facial_images=facial_images)
 
 

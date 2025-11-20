@@ -52,21 +52,52 @@
                 {% if pending_images %}
                     {% for image in pending_images %}
                     <div class="col-md-4 col-lg-3 mb-4">
-                        <div class="card h-100 shadow-sm">
+                        <div class="card h-100 shadow-sm {% if image.image_type == 'facial' and image.ai_processing_status in ['processing', 'pending'] %}border-info{% endif %}">
                             <img src="{{ url_for('static', filename=image.image_path) }}" class="card-img-top" alt="口腔图片" style="height: 200px; object-fit: cover;">
                             <div class="card-body">
                                 <h6 class="card-title">
                                     <span class="badge bg-warning">待标注</span>
+                                    {% if image.image_type == 'facial' %}
+                                        {% if image.ai_processing_status == 'processing' %}
+                                            <span class="badge bg-info">
+                                                <i class="bi bi-hourglass-split"></i> AI识别中
+                                            </span>
+                                        {% elif image.ai_processing_status == 'pending' %}
+                                            <span class="badge bg-secondary">
+                                                <i class="bi bi-clock"></i> 等待AI识别
+                                            </span>
+                                        {% elif image.ai_processing_status == 'completed' %}
+                                            <span class="badge bg-success">
+                                                <i class="bi bi-check-circle"></i> AI识别完成
+                                            </span>
+                                        {% elif image.ai_processing_status == 'failed' %}
+                                            <span class="badge bg-danger">
+                                                <i class="bi bi-exclamation-triangle"></i> AI识别失败
+                                            </span>
+                                        {% endif %}
+                                    {% endif %}
                                     图片 #{{ image.id }}
                                 </h6>
                                 <p class="card-text small text-muted">
                                     上传时间: {{ image.created_at.strftime('%Y-%m-%d %H:%M') }}<br>
                                     上传者: {{ image.uploader.username }}
+                                    {% if image.image_type == 'facial' and image.photo_type %}
+                                        <br>类型: {{ '正面照' if image.photo_type == 'frontal' else ('侧面照' if image.photo_type == 'lateral' else '微笑照') }}
+                                    {% endif %}
                                 </p>
                                 <div class="d-grid">
-                                    <a href="{{ url_for('main.view_oral_image', image_id=image.id) }}" class="btn btn-sm btn-success">
-                                        <i class="bi bi-pencil-square"></i> 开始标注
-                                    </a>
+                                    {% if image.image_type == 'facial' and image.ai_processing_status in ['processing', 'pending'] %}
+                                        <button class="btn btn-sm btn-secondary" disabled>
+                                            <i class="bi bi-hourglass-split"></i> 等待AI识别完成
+                                        </button>
+                                        <small class="text-muted mt-1">
+                                            <i class="bi bi-info-circle"></i> AI识别完成后才能开始标注
+                                        </small>
+                                    {% else %}
+                                        <a href="{{ url_for('main.view_oral_image', image_id=image.id) }}" class="btn btn-sm btn-success">
+                                            <i class="bi bi-pencil-square"></i> 开始标注
+                                        </a>
+                                    {% endif %}
                                 </div>
                             </div>
                         </div>

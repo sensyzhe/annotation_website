@@ -178,6 +178,8 @@ def create_patient_with_files(patient_data, medical_files, oral_files, facial_fr
         facial_images_dir = os.path.join(current_app.config['UPLOAD_FOLDER'], 'facial_images')
         os.makedirs(facial_images_dir, exist_ok=True)
         
+        facial_image_ids = []  # 收集所有新创建的面部图片ID
+        
         for photo_type, facial_files, label in facial_images_config:
             for idx, facial_file in enumerate(facial_files):
                 if facial_file and facial_file.filename:
@@ -194,9 +196,13 @@ def create_patient_with_files(patient_data, medical_files, oral_files, facial_fr
                         patient_id=patient.id,
                         image_path=facial_path,
                         image_type='facial',
-                        photo_type=photo_type
+                        photo_type=photo_type,
+                        ai_processing_status='pending'  # 初始状态为待处理
                     )
                     db.session.add(facial_image)
+                    db.session.flush()  # 刷新以获取ID
+                    facial_image_ids.append(facial_image.id)
+                    print(f"[上传服务] 创建面部图片记录: ID={facial_image.id}, type={photo_type}, path={facial_path}")
         
         # 保存口腔内图片
         oral_images_dir = os.path.join(current_app.config['UPLOAD_FOLDER'], 'oral_images')
@@ -221,6 +227,41 @@ def create_patient_with_files(patient_data, medical_files, oral_files, facial_fr
         
         # 提交事务
         db.session.commit()
+        
+        # AI识别处理（同步执行以确保可靠性）
+        if facial_image_ids:
+            print(f"[上传服务] 准备处理 {len(facial_image_ids)} 张面部图片的AI识别")
+            print(f"[上传服务] 图片ID列表: {facial_image_ids}")
+
+            try:
+                from app.services.facial_ai_service import auto_process_facial_image
+
+                # 同步处理所有面部图片（确保可靠性）
+                # 虽然会稍微增加响应时间，但避免了线程问题
+                processed_count = 0
+                failed_count = 0
+
+                for image_id in facial_image_ids:
+                    try:
+                        print(f"[上传服务] 处理图片 {image_id}")
+                        result = auto_process_facial_image(image_id)
+                        if result:
+                            print(f"[上传服务] ✅ 图片 {image_id} 处理成功")
+                            processed_count += 1
+                        else:
+                            print(f"[上传服务] ❌ 图片 {image_id} 处理失败")
+                            failed_count += 1
+                    except Exception as e:
+                        print(f"[上传服务] ⚠️ 图片 {image_id} 处理异常: {type(e).__name__}: {str(e)}")
+                        failed_count += 1
+
+                print(f"[上传服务] AI识别完成: 成功 {processed_count} 张，失败 {failed_count} 张")
+
+            except Exception as e:
+                print(f"[上传服务] ⚠️ AI识别启动失败: {type(e).__name__}: {str(e)}")
+                import traceback
+                traceback.print_exc()
+        
         return patient, medical_record, None
         
     except Exception as e:

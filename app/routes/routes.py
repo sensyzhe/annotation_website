@@ -972,8 +972,13 @@ def annotate_oral_image(patient_id, image_id):
         flash('图片不属于该病人', 'danger')
         return redirect(url_for('main.view_patient', patient_id=patient_id))
     
-    # 根据图片类型选择不同的标注页面
+    # 如果是面部图片，检查AI识别状态
     if oral_image.image_type == 'facial':
+        if oral_image.ai_processing_status in ['processing', 'pending']:
+            status_text = 'AI识别中' if oral_image.ai_processing_status == 'processing' else '等待AI识别'
+            photo_type = '正面照' if oral_image.photo_type == 'frontal' else ('侧面照' if oral_image.photo_type == 'lateral' else '微笑照')
+            flash(f'{photo_type}正在{status_text}，请等待识别完成后再进行标注', 'info')
+            return redirect(url_for('main.view_patient', patient_id=patient_id))
         # 面部图片重定向到统一标注页面
         return redirect(url_for('main.annotate_facial_unified', patient_id=patient_id))
     else:
@@ -1592,11 +1597,18 @@ def auto_frontal_landmarks(patient_id):
 
         landmarks = predict_frontal_landmarks(img_path)
         if not landmarks:
-            return jsonify({'success': False, 'message': '模型未能检测到特征点，请检查图片是否为正面照'}), 400
+            return jsonify({
+                'success': False, 
+                'message': '模型未能检测到特征点。可能原因：1) 图片不是正面照；2) 人脸检测置信度不足；3) 图片质量不佳。请检查图片或尝试手动标注。'
+            }), 400
 
         cheek_landmarks = [pt for pt in landmarks if pt['name'] in ['左颧骨点', '右颧骨点']]
         if not cheek_landmarks:
-            return jsonify({'success': False, 'message': '未检测到颧骨特征点，请手动标记'}), 400
+            detected_names = [pt['name'] for pt in landmarks]
+            return jsonify({
+                'success': False, 
+                'message': f'未检测到颧骨特征点。已检测到的特征点: {", ".join(detected_names)}。请手动标记颧骨点。'
+            }), 400
 
         return jsonify({
             'success': True,
@@ -1609,6 +1621,68 @@ def auto_frontal_landmarks(patient_id):
         error_trace = traceback.format_exc()
         print(f'[正面自动标注] 错误: {type(e).__name__}: {str(e)}')
         print(f'[正面自动标注] 错误堆栈:\n{error_trace}')
+        return jsonify({
+            'success': False,
+            'message': f'自动标注失败: {str(e)}'
+        }), 500
+
+
+@main.route('/patient/<int:patient_id>/facial_annotation/auto_frontal_106', methods=['POST'])
+@login_required
+def auto_frontal_landmarks_106(patient_id):
+    """使用106点模型自动标注正面照特征点"""
+    if not require_annotator():
+        return jsonify({'success': False, 'message': '仅标注人或管理员可使用自动标注'}), 403
+
+    try:
+        if not request.is_json:
+            return jsonify({'success': False, 'message': '请求格式错误，需要JSON数据'}), 400
+
+        from app.services.query_service import get_patient_by_id
+        from app.utils.insightface_helper import extract_frontal_landmarks_106
+        import os
+
+        patient = get_patient_by_id(patient_id)
+        data = request.get_json()
+        image_id = data.get('image_id')
+
+        if not image_id:
+            return jsonify({'success': False, 'message': '缺少image_id参数'}), 400
+
+        oral_image = next((img for img in patient.oral_images
+                           if str(img.id) == str(image_id) and img.image_type == 'facial'), None)
+
+        if not oral_image:
+            return jsonify({'success': False, 'message': '未找到指定的面部图片'}), 404
+
+        if oral_image.photo_type != 'frontal':
+            return jsonify({'success': False, 'message': '自动标注仅支持正面照'}), 400
+
+        basedir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+        static_dir = os.path.join(basedir, 'static')
+        img_path = os.path.join(static_dir, oral_image.image_path)
+
+        if not os.path.exists(img_path):
+            return jsonify({'success': False, 'message': f'图片文件不存在: {img_path}'}), 404
+
+        result = extract_frontal_landmarks_106(img_path)
+        if not result['success']:
+            return jsonify({
+                'success': False,
+                'message': result['message']
+            }), 400
+
+        return jsonify({
+            'success': True,
+            'message': result['message'],
+            'landmarks': result['landmarks']
+        })
+
+    except Exception as e:
+        import traceback
+        error_trace = traceback.format_exc()
+        print(f'[正面106点自动标注] 错误: {type(e).__name__}: {str(e)}')
+        print(f'[正面106点自动标注] 错误堆栈:\n{error_trace}')
         return jsonify({
             'success': False,
             'message': f'自动标注失败: {str(e)}'
