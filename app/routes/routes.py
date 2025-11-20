@@ -1472,6 +1472,220 @@ def auto_annotate_lateral(patient_id):
             'message': f'自动标注失败: {str(e)}'
         }), 500
 
+@main.route('/patient/<int:patient_id>/facial_annotation/auto_lip_contour', methods=['POST'])
+@login_required
+def auto_lip_contour(patient_id):
+    """自动提取唇缘轮廓（使用InsightFace模型）"""
+    if not require_annotator():
+        return jsonify({'success': False, 'message': '仅标注人或管理员可使用自动标注'}), 403
+    
+    try:
+        from app.services.query_service import get_patient_by_id
+        from app.utils.insightface_helper import extract_lip_contours
+        import os
+        
+        patient = get_patient_by_id(patient_id)
+        
+        if not request.is_json:
+            return jsonify({'success': False, 'message': '请求格式错误，需要JSON数据'}), 400
+        
+        data = request.get_json()
+        image_id = data.get('image_id')
+        
+        if not image_id:
+            return jsonify({'success': False, 'message': '缺少image_id参数'}), 400
+        
+        # 查找图片
+        oral_image = None
+        for img in patient.oral_images:
+            if str(img.id) == str(image_id) and img.image_type == 'facial':
+                oral_image = img
+                break
+        
+        if not oral_image:
+            return jsonify({'success': False, 'message': '未找到指定的面部图片'}), 404
+        
+        # 只支持微笑照
+        if oral_image.photo_type != 'smile':
+            return jsonify({'success': False, 'message': '唇缘提取仅支持微笑照'}), 400
+        
+        # 获取图片绝对路径
+        basedir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+        static_dir = os.path.join(basedir, 'static')
+        img_path = os.path.join(static_dir, oral_image.image_path)
+        
+        if not os.path.exists(img_path):
+            return jsonify({'success': False, 'message': f'图片文件不存在: {img_path}'}), 404
+        
+        # 调用模型提取唇缘 + 牙部特征点
+        print(f'[自动唇缘提取] 开始处理图片: {img_path}')
+        lip_result = extract_lip_contours(img_path, smooth=True)
+        from app.utils.mmpose_helper import predict_frontal_landmarks
+        teeth_landmarks = predict_frontal_landmarks(img_path)
+        teeth_landmarks = [pt for pt in teeth_landmarks if pt['name'].startswith('牙部特征点')]
+        
+        if not lip_result['success']:
+            return jsonify({
+                'success': False, 
+                'message': lip_result.get('message', '模型未能检测到唇缘，请检查图片是否包含清晰的人脸')
+            }), 400
+        
+        # 返回提取结果（只包含唇缘，不包含牙部特征点）
+        return jsonify({
+            'success': True,
+            'message': lip_result.get('message', '成功提取唇缘轮廓'),
+            'outer_lip': lip_result.get('outer_lip', []),
+            'inner_lip': lip_result.get('inner_lip', []),
+            'outer_lip_smooth': lip_result.get('outer_lip_smooth', []),
+            'inner_lip_smooth': lip_result.get('inner_lip_smooth', []),
+            'teeth_landmarks': teeth_landmarks
+        })
+        
+    except Exception as e:
+        import traceback
+        error_trace = traceback.format_exc()
+        print(f'[自动唇缘提取] 错误: {type(e).__name__}: {str(e)}')
+        print(f'[自动唇缘提取] 错误堆栈:\n{error_trace}')
+        return jsonify({
+            'success': False,
+            'message': f'自动提取失败: {str(e)}'
+        }), 500
+
+
+@main.route('/patient/<int:patient_id>/facial_annotation/auto_frontal', methods=['POST'])
+@login_required
+def auto_frontal_landmarks(patient_id):
+    """自动标注正面照（左/右颧骨点 + 5个牙部特征点）"""
+    if not require_annotator():
+        return jsonify({'success': False, 'message': '仅标注人或管理员可使用自动标注'}), 403
+
+    try:
+        if not request.is_json:
+            return jsonify({'success': False, 'message': '请求格式错误，需要JSON数据'}), 400
+
+        from app.services.query_service import get_patient_by_id
+        from app.utils.mmpose_helper import predict_frontal_landmarks
+        import os
+
+        patient = get_patient_by_id(patient_id)
+        data = request.get_json()
+        image_id = data.get('image_id')
+
+        if not image_id:
+            return jsonify({'success': False, 'message': '缺少image_id参数'}), 400
+
+        oral_image = next((img for img in patient.oral_images
+                           if str(img.id) == str(image_id) and img.image_type == 'facial'), None)
+
+        if not oral_image:
+            return jsonify({'success': False, 'message': '未找到指定的面部图片'}), 404
+
+        if oral_image.photo_type != 'frontal':
+            return jsonify({'success': False, 'message': '自动标注仅支持正面照'}), 400
+
+        basedir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+        static_dir = os.path.join(basedir, 'static')
+        img_path = os.path.join(static_dir, oral_image.image_path)
+
+        if not os.path.exists(img_path):
+            return jsonify({'success': False, 'message': f'图片文件不存在: {img_path}'}), 404
+
+        landmarks = predict_frontal_landmarks(img_path)
+        if not landmarks:
+            return jsonify({'success': False, 'message': '模型未能检测到特征点，请检查图片是否为正面照'}), 400
+
+        cheek_landmarks = [pt for pt in landmarks if pt['name'] in ['左颧骨点', '右颧骨点']]
+        if not cheek_landmarks:
+            return jsonify({'success': False, 'message': '未检测到颧骨特征点，请手动标记'}), 400
+
+        return jsonify({
+            'success': True,
+            'message': f'成功检测到 {len(cheek_landmarks)} 个正面特征点',
+            'landmarks': cheek_landmarks
+        })
+
+    except Exception as e:
+        import traceback
+        error_trace = traceback.format_exc()
+        print(f'[正面自动标注] 错误: {type(e).__name__}: {str(e)}')
+        print(f'[正面自动标注] 错误堆栈:\n{error_trace}')
+        return jsonify({
+            'success': False,
+            'message': f'自动标注失败: {str(e)}'
+        }), 500
+
+@main.route('/patient/<int:patient_id>/facial_annotation/visualize_landmarks', methods=['POST'])
+@login_required
+def visualize_landmarks(patient_id):
+    """可视化106个关键点并标注索引（用于调试）"""
+    if not require_annotator():
+        return jsonify({'success': False, 'message': '仅标注人或管理员可使用此功能'}), 403
+    
+    try:
+        from app.services.query_service import get_patient_by_id
+        from app.utils.insightface_helper import visualize_all_landmarks
+        import os
+        from datetime import datetime
+        
+        patient = get_patient_by_id(patient_id)
+        
+        if not request.is_json:
+            return jsonify({'success': False, 'message': '请求格式错误，需要JSON数据'}), 400
+        
+        data = request.get_json()
+        image_id = data.get('image_id')
+        
+        if not image_id:
+            return jsonify({'success': False, 'message': '缺少image_id参数'}), 400
+        
+        # 查找图片
+        oral_image = None
+        for img in patient.oral_images:
+            if str(img.id) == str(image_id) and img.image_type == 'facial':
+                oral_image = img
+                break
+        
+        if not oral_image:
+            return jsonify({'success': False, 'message': '未找到指定的面部图片'}), 404
+        
+        # 获取图片绝对路径
+        basedir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+        static_dir = os.path.join(basedir, 'static')
+        img_path = os.path.join(static_dir, oral_image.image_path)
+        
+        if not os.path.exists(img_path):
+            return jsonify({'success': False, 'message': f'图片文件不存在: {img_path}'}), 404
+        
+        # 生成输出路径
+        output_dir = os.path.join(static_dir, 'debug_landmarks')
+        os.makedirs(output_dir, exist_ok=True)
+        
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        output_filename = f'landmarks_{image_id}_{timestamp}.jpg'
+        output_path = os.path.join(output_dir, output_filename)
+        
+        # 可视化
+        visualize_all_landmarks(img_path, output_path)
+        
+        # 返回图片URL
+        output_url = f'/static/debug_landmarks/{output_filename}'
+        
+        return jsonify({
+            'success': True,
+            'message': '可视化完成',
+            'image_url': output_url
+        })
+        
+    except Exception as e:
+        import traceback
+        error_trace = traceback.format_exc()
+        print(f'[可视化关键点] 错误: {type(e).__name__}: {str(e)}')
+        print(f'[可视化关键点] 错误堆栈:\n{error_trace}')
+        return jsonify({
+            'success': False,
+            'message': f'可视化失败: {str(e)}'
+        }), 500
+
 @main.route('/patient/<int:patient_id>/facial_annotation/complete', methods=['POST'])
 @login_required
 def complete_facial_annotations(patient_id):

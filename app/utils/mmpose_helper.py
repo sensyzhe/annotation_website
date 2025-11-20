@@ -34,10 +34,24 @@ LATERAL_LANDMARK_MAPPING = {
     8: '软组织颏顶点'  # Gn'
 }
 
+FRONTAL_LANDMARK_MAPPING = {
+    0: '左颧骨点',
+    1: '右颧骨点',
+    2: '牙部特征点1',
+    3: '牙部特征点2',
+    4: '牙部特征点3',
+    5: '牙部特征点4',
+    6: '牙部特征点5'
+}
+
 # 全局变量存储模型（避免重复加载）
 _detector = None
 _pose_estimator = None
 _device = None
+
+_frontal_detector = None
+_frontal_pose_estimator = None
+_frontal_device = None
 
 
 def init_models():
@@ -85,6 +99,50 @@ def init_models():
         return _detector, _pose_estimator, _device
     except Exception as e:
         print(f'[MMPose] 模型加载失败: {str(e)}')
+        import traceback
+        traceback.print_exc()
+        raise
+
+
+def init_frontal_models():
+    """初始化正脸/微笑检测模型（单例模式）"""
+    global _frontal_detector, _frontal_pose_estimator, _frontal_device
+
+    if _frontal_detector is not None and _frontal_pose_estimator is not None:
+        return _frontal_detector, _frontal_pose_estimator, _frontal_device
+
+    _frontal_device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
+    print(f'[MMPose] (正脸) 使用设备: {_frontal_device}')
+
+    try:
+        current_dir = os.path.dirname(os.path.abspath(__file__))
+        project_root = os.path.dirname(os.path.dirname(current_dir))
+        mmpose_dir = os.path.join(project_root, 'mmpose')
+
+        detector_config = os.path.join(mmpose_dir, 'mmpose_data/rtmdet_zhenglian.py')
+        detector_checkpoint = os.path.join(mmpose_dir, 'mmpose_data/checkpoint/rtmdet_zhenglian.pth')
+
+        _frontal_detector = init_detector(
+            detector_config,
+            detector_checkpoint,
+            device=_frontal_device
+        )
+
+        pose_config = os.path.join(mmpose_dir, 'mmpose_data/rtmpose_zhenglian.py')
+        pose_checkpoint = os.path.join(mmpose_dir, 'mmpose_data/checkpoint/rtmpose_zhenglian.pth')
+
+        _frontal_pose_estimator = init_pose_estimator(
+            pose_config,
+            pose_checkpoint,
+            device=_frontal_device,
+            cfg_options={'model': {'test_cfg': {'output_heatmaps': True}}}
+        )
+
+        init_default_scope(_frontal_detector.cfg.get('default_scope', 'mmdet'))
+        print('[MMPose] 正脸模型加载成功')
+        return _frontal_detector, _frontal_pose_estimator, _frontal_device
+    except Exception as e:
+        print(f'[MMPose] 正脸模型加载失败: {str(e)}')
         import traceback
         traceback.print_exc()
         raise
@@ -168,6 +226,69 @@ def predict_lateral_landmarks(image_path, confidence_threshold=0.5):
         
     except Exception as e:
         print(f'[MMPose] 预测失败: {str(e)}')
+        import traceback
+        traceback.print_exc()
+        return []
+
+
+def predict_frontal_landmarks(image_path, confidence_threshold=0.5):
+    """
+    预测正面照/微笑照特征点（共7个）
+    前两个点：左/右颧骨
+    后五个点：牙部特征点1-5
+    """
+    try:
+        detector, pose_estimator, device = init_frontal_models()
+
+        img = cv2.imread(image_path)
+        if img is None:
+            print(f'[MMPose] (正脸) 无法读取图片: {image_path}')
+            return []
+
+        img_height, img_width = img.shape[:2]
+
+        detect_result = inference_detector(detector, image_path)
+        pred_instance = detect_result.pred_instances.cpu().numpy()
+        bboxes = np.concatenate((pred_instance.bboxes, pred_instance.scores[:, None]), axis=1)
+        bboxes = bboxes[np.logical_and(pred_instance.labels == 0, pred_instance.scores > confidence_threshold)]
+
+        if len(bboxes) == 0:
+            print(f'[MMPose] (正脸) 未检测到目标，置信度阈值: {confidence_threshold}')
+            return []
+
+        bboxes = bboxes[nms(bboxes, 0.3)][:, :4].astype('int')
+        if len(bboxes) == 0:
+            print(f'[MMPose] (正脸) NMS后无有效检测框')
+            return []
+
+        pose_results = inference_topdown(pose_estimator, image_path, bboxes[:1])
+        data_samples = merge_data_samples(pose_results)
+
+        if len(data_samples.pred_instances.keypoints) == 0:
+            print(f'[MMPose] (正脸) 未检测到特征点')
+            return []
+
+        keypoints = data_samples.pred_instances.keypoints[0].astype('int')
+
+        landmarks = []
+        for model_idx, landmark_name in FRONTAL_LANDMARK_MAPPING.items():
+            if model_idx < len(keypoints):
+                kpt = keypoints[model_idx]
+                if kpt[0] > 0 and kpt[1] > 0:
+                    relative_x = kpt[0] / img_width
+                    relative_y = kpt[1] / img_height
+                    landmarks.append({
+                        'name': landmark_name,
+                        'x': relative_x,
+                        'y': relative_y
+                    })
+                    print(f'[MMPose] (正脸) 检测到特征点: {landmark_name} ({relative_x:.3f}, {relative_y:.3f})')
+
+        print(f'[MMPose] (正脸) 成功检测到 {len(landmarks)} 个特征点')
+        return landmarks
+
+    except Exception as e:
+        print(f'[MMPose] (正脸) 预测失败: {str(e)}')
         import traceback
         traceback.print_exc()
         return []
