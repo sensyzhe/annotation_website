@@ -303,3 +303,111 @@ def delete_patient(patient):
     except Exception as e:
         db.session.rollback()
         return False, f'删除失败: {str(e)}'
+
+
+def create_patient_with_files_from_paths(patient_data, image_paths, uploader_id):
+    """从文件路径创建患者（用于测试样例上传）
+    
+    Args:
+        patient_data: 患者基本信息字典
+        image_paths: 图片路径字典，格式为 {
+            'medical_records': ['path1', 'path2'],
+            'facial_frontal': ['path1'],
+            'facial_lateral': ['path1'],
+            'facial_smile': ['path1'],
+            'intraoral': ['path1', 'path2']
+        }
+        uploader_id: 上传者ID
+    
+    Returns:
+        (patient, medical_record, error_message)
+    """
+    try:
+        # 创建患者记录
+        patient = Patient(
+            patient_id=patient_data.get('internal_record_id'),
+            uploader_id=uploader_id,
+            status='pending',
+            hospital_name=patient_data.get('hospital_name') or None,
+            internal_record_id=patient_data.get('internal_record_id'),
+            doctor_name=patient_data.get('doctor_name') or None,
+            patient_name=patient_data.get('patient_name') or None,
+            gender=patient_data.get('gender') or None,
+            age=patient_data.get('age') or None,
+            birth_date=patient_data.get('birth_date') or None,
+            ethnicity=patient_data.get('ethnicity') or None,
+            occupation=patient_data.get('occupation') or None,
+            phone=patient_data.get('phone') or None,
+            address=patient_data.get('address') or None,
+            visit_date=patient_data.get('visit_date') or None
+        )
+        db.session.add(patient)
+        db.session.flush()
+        
+        # 创建病历记录
+        medical_record = None
+        if image_paths.get('medical_records'):
+            medical_record = MedicalRecord(
+                patient_id=patient.id,
+                image_path=image_paths['medical_records'][0] if image_paths['medical_records'] else ''
+            )
+            db.session.add(medical_record)
+            db.session.flush()
+            
+            # 创建病历图片记录
+            for idx, medical_path in enumerate(image_paths['medical_records']):
+                medical_record_image = MedicalRecordImage(
+                    medical_record_id=medical_record.id,
+                    image_path=medical_path,
+                    image_order=idx
+                )
+                db.session.add(medical_record_image)
+        
+        # 创建面部图片记录
+        facial_images_config = [
+            ('frontal', image_paths.get('facial_frontal', []), '正面照'),
+            ('lateral', image_paths.get('facial_lateral', []), '侧面照'),
+            ('smile', image_paths.get('facial_smile', []), '微笑照')
+        ]
+        
+        for photo_type, paths, label in facial_images_config:
+            for idx, facial_path in enumerate(paths):
+                oral_image = OralImage(
+                    patient_id=patient.id,
+                    image_path=facial_path,
+                    image_type='facial',
+                    photo_type=photo_type,
+                    ai_processing_status='pending'  # 设置为pending，等待自动处理
+                )
+                db.session.add(oral_image)
+        
+        # 创建口腔内图片记录
+        for idx, intraoral_path in enumerate(image_paths.get('intraoral', [])):
+            oral_image = OralImage(
+                patient_id=patient.id,
+                image_path=intraoral_path,
+                image_type='intraoral',
+                ai_processing_status='pending'  # 设置为pending，等待自动处理
+            )
+            db.session.add(oral_image)
+        
+        db.session.commit()
+        
+        # 触发AI自动处理（异步）
+        from app.services.query_service import get_pending_oral_images
+        # 触发处理（通过查询pending图片）
+        try:
+            pending_images = get_pending_oral_images()
+            print(f'[测试样例上传] 已触发AI处理，pending图片数量: {len(pending_images)}')
+        except Exception as e:
+            print(f'[测试样例上传] 触发AI处理时出错（不影响上传）: {str(e)}')
+        
+        return patient, medical_record, None
+        
+    except Exception as e:
+        db.session.rollback()
+        import traceback
+        error_trace = traceback.format_exc()
+        print(f'[创建患者（从路径）] 错误: {type(e).__name__}: {str(e)}')
+        print(f'[创建患者（从路径）] 错误堆栈:\n{error_trace}')
+        return None, None, f'创建失败: {str(e)}'

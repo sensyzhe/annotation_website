@@ -27,11 +27,14 @@ function FacialAnnotationUnifiedSystem(config) {
     // 标注数据（按图片ID组织，每张图片有独立的特征点）
     // {
     //   "image_123": {"landmark_points": [...], "annotation_data": {...}, "photo_type": "frontal", "lip_contours": {...}},
-    //   "image_124": {"landmark_points": [...], "annotation_data": {...}, "photo_type": "frontal", "lip_contours": {...}},
     //   ...
     // }
     this.annotations = {};  // 按图片ID存储
     this.imagePhotoTypes = {};  // 存储每张图片的photo_type: {imageId: photoType}
+    this.imageIdByType = { frontal: null, lateral: null, smile: null };  // 新增：每个类型对应的唯一imageId
+    
+    // 新增: 每个类型的表单数据内存存储
+    this.annotationDataByType = { frontal: {}, lateral: {}, smile: {} };
     
     // 初始化图片ID和photo_type的映射（统一使用字符串格式）
     if (config.frontalImages) {
@@ -77,6 +80,11 @@ function FacialAnnotationUnifiedSystem(config) {
             }
         }
     }
+    
+    // 设置每个类型的唯一imageId
+    this.imageIdByType.frontal = config.frontalImages && config.frontalImages.length > 0 ? String(config.frontalImages[0]) : null;
+    this.imageIdByType.lateral = config.lateralImages && config.lateralImages.length > 0 ? String(config.lateralImages[0]) : null;
+    this.imageIdByType.smile = config.smileImages && config.smileImages.length > 0 ? String(config.smileImages[0]) : null;
     
     this.init();
 }
@@ -152,6 +160,11 @@ FacialAnnotationUnifiedSystem.prototype.initTabs = function() {
 
 // 切换照片类型
 FacialAnnotationUnifiedSystem.prototype.switchPhotoType = function(photoType) {
+    // 保存当前类型的数据
+    if (this.currentPhotoType && this.currentPhotoType !== photoType) {
+        this.saveCurrentImageAnnotations();
+    }
+    
     this.currentPhotoType = photoType;
     
     // 显示/隐藏标注提示（仅正面照需要）
@@ -164,22 +177,43 @@ FacialAnnotationUnifiedSystem.prototype.switchPhotoType = function(photoType) {
     // 更新特征点类型下拉框
     this.updateLandmarkTypeSelect(photoType);
     
-    // AI识别按钮已移除，所有识别在图片上传时自动完成
-    
-    // 初始化当前类型的第一个图片
-    var imageList = $('#' + photoType + '-image-list .image-list-item.active');
-    if (imageList.length > 0) {
-        var imageId = imageList.data('image-id');
-        var imagePath = imageList.data('image-path');
-        this.switchImage(photoType, imageId, imagePath);
+    // 初始化当前类型的图片（直接使用唯一的imageId）
+    var imageId = this.imageIdByType[photoType];
+    if (imageId) {
+        var imageListItem = $('#' + photoType + '-image-list .image-list-item[data-image-id="' + imageId + '"]');
+        if (imageListItem.length > 0) {
+            var imagePath = imageListItem.data('image-path');
+            // 标记为active（虽然只有一个）
+            imageListItem.siblings().removeClass('active');
+            imageListItem.addClass('active');
+            // switchImage 会处理 Canvas 事件绑定、表单更新、重绘等，所以这里不需要重复调用
+            this.switchImage(photoType, imageId, imagePath);
+        } else {
+            console.warn('[切换照片类型] 未找到图片列表项, photoType:', photoType, 'imageId:', imageId);
+            // 即使找不到列表项，也尝试设置 Canvas（可能图片已加载）
+            var canvasId = photoType + '-canvas';
+            var imageElementId = photoType + '-image';
+            this.currentCanvas = document.getElementById(canvasId);
+            if (this.currentCanvas) {
+                this.currentCtx = this.currentCanvas.getContext('2d');
+                this.currentImage = document.getElementById(imageElementId);
+                this.currentImageId = imageId;
+                this.initCanvasEvents();
+                this.updateForm(photoType);
+                this.updateLandmarksList();
+                this.redrawCanvas();
+            }
+        }
+    } else {
+        console.warn('[切换照片类型] 该类型没有图片, photoType:', photoType);
+        // 清空当前状态
+        this.currentImageId = null;
+        this.currentCanvas = null;
+        this.currentCtx = null;
+        this.currentImage = null;
+        this.updateForm(photoType);
+        this.updateLandmarksList();
     }
-    
-    // 更新表单（这会填充已加载的数据）
-    this.updateForm(photoType);
-    
-    // 更新特征点列表和重绘（确保显示已加载的特征点）
-    this.updateLandmarksList();
-    this.redrawCanvas();
 };
 
 // 初始化图片切换
@@ -288,25 +322,13 @@ FacialAnnotationUnifiedSystem.prototype.switchImage = function(photoType, imageI
 
 // 保存当前图片的标注数据（切换图片前调用）
 FacialAnnotationUnifiedSystem.prototype.saveCurrentImageAnnotations = function() {
-    if (!this.currentImageId) return;
+    if (!this.currentPhotoType) return;
     
-    // 确保使用字符串格式的imageId
-    var imageId = String(this.currentImageId);
-    
-    // 收集当前图片的表单数据
+    // 由于实时监听已更新 annotationDataByType，这里只需确保收集一次（作为备份）
     var formData = this.collectFormData(this.currentPhotoType);
+    this.annotationDataByType[this.currentPhotoType] = formData;
     
-    // 确保该imageId有标注数据对象
-    if (!this.annotations[imageId]) {
-        this.annotations[imageId] = {
-            landmark_points: [],
-            annotation_data: {},
-            photo_type: this.currentPhotoType
-        };
-    }
-    
-    this.annotations[imageId].annotation_data = formData;
-    // landmark_points已经在添加/删除特征点时实时更新了
+    console.log('[保存当前] 类型:', this.currentPhotoType, '数据:', formData);
 };
 
 // 初始化Canvas事件
@@ -817,17 +839,44 @@ FacialAnnotationUnifiedSystem.prototype.updateForm = function(photoType) {
     // 填充已有数据（使用setTimeout确保DOM已更新）
     var self = this;
     setTimeout(function() {
-        // 获取当前图片的标注数据（统一使用字符串格式）
-        if (self.currentImageId) {
-            var imageIdStr = String(self.currentImageId);
-            if (self.annotations[imageIdStr]) {
-                var annotationData = self.annotations[imageIdStr].annotation_data || {};
-                console.log('[更新表单] 填充数据，图片ID:', imageIdStr, '类型:', photoType, '数据:', annotationData);
-                self.fillFormData(photoType, annotationData);
+        var annotationData = self.annotationDataByType[photoType] || {};
+        console.log('[更新表单] 填充数据，类型:', photoType, '数据:', annotationData);
+        self.fillFormData(photoType, annotationData);
+        
+        // 新增: 添加实时变更监听器，模仿特征点的即时更新逻辑
+        var form = $('#' + photoType + 'Form');
+        form.find('input, select, textarea').off('change input').on('change input', function() {
+            var name = $(this).attr('name');
+            if (!name) return;
+            
+            var type = $(this).attr('type');
+            var tagName = $(this).prop('tagName').toLowerCase();
+            
+            if (type === 'checkbox') {
+                // 复选框：收集所有选中的值
+                if (!self.annotationDataByType[photoType][name]) {
+                    self.annotationDataByType[photoType][name] = [];
+                }
+                var checkedValues = form.find('[name="' + name + '"]:checked').map(function() {
+                    return $(this).val();
+                }).get();
+                self.annotationDataByType[photoType][name] = checkedValues;
+            } else if (type === 'radio') {
+                // 单选按钮：只收集选中的值
+                var checkedRadio = form.find('[name="' + name + '"]:checked');
+                if (checkedRadio.length > 0) {
+                    self.annotationDataByType[photoType][name] = checkedRadio.val();
+                }
+            } else if (tagName === 'select') {
+                // select：收集值
+                self.annotationDataByType[photoType][name] = $(this).val() || '';
             } else {
-                console.log('[更新表单] 未找到图片的标注数据，图片ID:', imageIdStr, 'annotations keys:', Object.keys(self.annotations));
+                // 其他类型（input, textarea）：收集值
+                self.annotationDataByType[photoType][name] = $(this).val() || '';
             }
-        }
+            
+            console.log('[实时更新] 类型:', photoType, '字段:', name, '值:', self.annotationDataByType[photoType][name]);
+        });
     }, 50);
 };
 
@@ -1305,6 +1354,18 @@ FacialAnnotationUnifiedSystem.prototype.loadAnnotations = function() {
                                 '- 标注数据keys:', Object.keys(ann.annotation_data || {}));
                 }
                 
+                // 新增: 从加载的数据填充 this.annotationDataByType（取每个类型第一个图片的数据）
+                var typesProcessed = { frontal: false, lateral: false, smile: false };
+                for (var imgId in self.annotations) {
+                    var ann = self.annotations[imgId];
+                    var type = ann.photo_type;
+                    if (type && !typesProcessed[type] && ann.annotation_data) {
+                        self.annotationDataByType[type] = ann.annotation_data;
+                        typesProcessed[type] = true;
+                        console.log('[加载标注] 填充 annotationDataByType[' + type + ']:', self.annotationDataByType[type]);
+                    }
+                }
+                
                 // 加载备注
                 if (response.notes) {
                     $('[name="notes"]').val(response.notes);
@@ -1358,44 +1419,27 @@ FacialAnnotationUnifiedSystem.prototype.saveAnnotations = function(showAlert) {
     // 默认不显示alert（用于completeAnnotation调用），如果showAlert为true则显示
     showAlert = showAlert !== undefined ? showAlert : false;
     
-    // 保存当前图片的表单数据和特征点（确保当前图片的数据被保存）
-    if (this.currentImageId) {
-        var imageId = String(this.currentImageId);
+    // 保存当前类型的表单数据（作为最后备份，因为实时监听已更新）
+    if (this.currentPhotoType) {
         var formData = this.collectFormData(this.currentPhotoType);
-        
-        // 确保该imageId有标注数据对象
-        if (!this.annotations[imageId]) {
-            this.annotations[imageId] = {
-                landmark_points: [],
-                annotation_data: {},
-                photo_type: this.currentPhotoType
-            };
-        }
-        
-        // 保存表单数据
-        this.annotations[imageId].annotation_data = formData;
-        // landmark_points已经在添加/删除特征点时实时更新了，但确保它存在
-        if (!this.annotations[imageId].landmark_points) {
-            this.annotations[imageId].landmark_points = [];
-        }
-        // 确保photo_type是最新的
-        this.annotations[imageId].photo_type = this.currentPhotoType;
-        
-        console.log('[保存面部标注] 当前图片数据已保存:', imageId, {
-            landmark_points_count: this.annotations[imageId].landmark_points.length,
-            annotation_data_keys: Object.keys(this.annotations[imageId].annotation_data)
-        });
+        this.annotationDataByType[this.currentPhotoType] = formData;
+        console.log('[保存] 当前类型数据备份:', this.currentPhotoType, formData);
     }
     
-    // 按图片ID组织数据（每张图片有独立的特征点和标注数据）
+    // 按图片ID组织数据（模仿特征点的保存逻辑：直接从内存对象读取）
     var annotationsByImage = {};
     for (var imageId in this.annotations) {
         var ann = this.annotations[imageId];
-        // 保存所有有特征点或标注数据的图片（即使只有特征点也要保存）
+        var photoType = ann.photo_type || this.imagePhotoTypes[imageId];
+        
+        // 从 annotationDataByType 获取表单数据（就像特征点从 annotations[imageId].landmark_points 获取一样）
+        ann.annotation_data = this.annotationDataByType[photoType] || {};
+        
         var hasLandmarks = ann.landmark_points && ann.landmark_points.length > 0;
-        var hasAnnotationData = ann.annotation_data && Object.keys(ann.annotation_data).length > 0;
+        var hasAnnotationData = Object.keys(ann.annotation_data).length > 0;
+        
         if (hasLandmarks || hasAnnotationData) {
-            // 保存时：将标注界面的左右转换为医学标准
+            // 保存时：将标注界面的左右转换为医学标准（特征点）
             var medicalLandmarks = [];
             if (ann.landmark_points && ann.landmark_points.length > 0) {
                 for (var i = 0; i < ann.landmark_points.length; i++) {
@@ -1405,16 +1449,17 @@ FacialAnnotationUnifiedSystem.prototype.saveAnnotations = function(showAlert) {
             
             annotationsByImage[imageId] = {
                 landmark_points: medicalLandmarks,
-                annotation_data: ann.annotation_data || {},
-                photo_type: ann.photo_type || this.imagePhotoTypes[imageId]
+                annotation_data: ann.annotation_data,  // 直接从 annotationDataByType 获取
+                photo_type: photoType,
+                lip_contours: ann.lip_contours || null
             };
         }
     }
     
-    console.log('[保存面部标注] 准备保存的数据:');
-    console.log('[保存面部标注] this.annotations keys:', Object.keys(this.annotations));
-    console.log('[保存面部标注] annotationsByImage keys:', Object.keys(annotationsByImage));
-    console.log('[保存面部标注] annotationsByImage:', JSON.stringify(annotationsByImage, null, 2));
+    console.log('[保存] annotationDataByType:', JSON.stringify(this.annotationDataByType, null, 2));
+    console.log('[保存] 准备发送的数据:');
+    console.log('[保存] annotationsByImage keys:', Object.keys(annotationsByImage));
+    console.log('[保存] annotationsByImage:', JSON.stringify(annotationsByImage, null, 2));
     
     // 检查是否为空（如果为空，说明没有任何标注数据，但仍然尝试保存，让后端处理）
     if (Object.keys(annotationsByImage).length === 0) {

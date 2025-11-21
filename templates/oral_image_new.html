@@ -15,19 +15,44 @@
         border: 2px solid #dee2e6;
         border-radius: 8px;
         overflow: hidden;
+        padding: 10px;
+        min-height: 400px;
     }
     
     #oralImage {
         max-width: 100%;
         height: auto;
         display: block;
+        transition: transform 0.1s ease;
     }
     
     #canvas {
         position: absolute;
-        top: 0;
-        left: 0;
+        top: 10px;
+        left: 10px;
         cursor: crosshair;
+        transition: transform 0.1s ease;
+    }
+    
+    .zoom-controls {
+        position: absolute;
+        top: 20px;
+        right: 20px;
+        z-index: 10;
+        background: rgba(255, 255, 255, 0.9);
+        border-radius: 6px;
+        padding: 8px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+    
+    .zoom-controls .btn-group {
+        display: flex;
+        gap: 4px;
+    }
+    
+    .zoom-controls .btn {
+        padding: 4px 8px;
+        font-size: 12px;
     }
     
     .sidebar {
@@ -196,6 +221,22 @@
                         <!-- 标注区域 -->
                         <div class="col-md-9 text-center" style="background: #f8f9fa;">
                             <div id="imageContainer">
+                                <div class="zoom-controls">
+                                    <div class="btn-group" role="group">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-out" title="缩小">
+                                            <i class="bi bi-zoom-out"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-reset" title="重置">
+                                            <span class="zoom-level">100%</span>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-in" title="放大">
+                                            <i class="bi bi-zoom-in"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-fit" title="适应窗口">
+                                            <i class="bi bi-arrows-angle-contract"></i>
+                                        </button>
+                                    </div>
+                                </div>
                                 <img src="{{ url_for('static', filename=oral_image.image_path) }}" id="oralImage" alt="口腔图片">
                                 <canvas id="canvas"></canvas>
                             </div>
@@ -205,6 +246,22 @@
                     <!-- 单张图片时直接显示 -->
                     <div class="text-center" style="background: #f8f9fa;">
                         <div id="imageContainer">
+                            <div class="zoom-controls">
+                                <div class="btn-group" role="group">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-out" title="缩小">
+                                        <i class="bi bi-zoom-out"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-reset" title="重置">
+                                        <span class="zoom-level">100%</span>
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-in" title="放大">
+                                        <i class="bi bi-zoom-in"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-fit" title="适应窗口">
+                                        <i class="bi bi-arrows-angle-contract"></i>
+                                    </button>
+                                </div>
+                            </div>
                             <img src="{{ url_for('static', filename=oral_image.image_path) }}" id="oralImage" alt="口腔图片">
                             <canvas id="canvas"></canvas>
                         </div>
@@ -220,7 +277,8 @@
                             <i class="bi bi-brush"></i> <strong>曲线绘制：</strong>点击多个点，自动用曲线连接，右键完成<br>
                             <i class="bi bi-arrow-clockwise"></i> ESC取消当前绘制 |
                             <i class="bi bi-file-text"></i> <strong>仅表单类型：</strong>四环素牙、氟斑牙、牙周疾病、修复体、发育异常、牙列异常（填写表单后点击"完成标注"）<br>
-                            <i class="bi bi-trash"></i> 点击列表中的标注可编辑/删除
+                            <i class="bi bi-trash"></i> 点击列表中的标注可编辑/删除 |
+                            <i class="bi bi-zoom-in"></i> 按住 <kbd>Ctrl</kbd> + 滚轮可以缩放图片
                         </small>
                     </div>
                 </div>
@@ -446,6 +504,31 @@ $(document).ready(function() {
     
     // 初始化第一个图片
     initAnnotationSystem(0);
+    
+    // 缩放控制按钮
+    $(document).on('click', '.btn-zoom-in', function() {
+        if (window.oralAnnotation) {
+            window.oralAnnotation.zoomIn();
+        }
+    });
+    
+    $(document).on('click', '.btn-zoom-out', function() {
+        if (window.oralAnnotation) {
+            window.oralAnnotation.zoomOut();
+        }
+    });
+    
+    $(document).on('click', '.btn-zoom-reset', function() {
+        if (window.oralAnnotation) {
+            window.oralAnnotation.zoomReset();
+        }
+    });
+    
+    $(document).on('click', '.btn-zoom-fit', function() {
+        if (window.oralAnnotation) {
+            window.oralAnnotation.zoomFit();
+        }
+    });
     
     // 保存按钮
     $('#saveBtn').click(function() {

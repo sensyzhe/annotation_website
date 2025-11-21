@@ -160,6 +160,14 @@ function OralAnnotationSystem(config) {
         dentition: '#343a40'
     };
     
+    // 缩放相关状态
+    this.imageScale = 1.0;
+    this.imagePanX = 0;
+    this.imagePanY = 0;
+    this.minScale = 0.1;
+    this.maxScale = 5.0;
+    this.scaleStep = 0.1;
+    
     this.init();
 }
 
@@ -175,18 +183,48 @@ OralAnnotationSystem.prototype.initCanvas = function() {
     var self = this;
     if (this.image.complete) {
         this.resizeCanvas();
+        this.updateImageTransform();
     } else {
         this.image.onload = function() {
             self.resizeCanvas();
+            self.updateImageTransform();
         };
     }
+    // 初始化缩放事件
+    this.initZoomEvents();
 };
 
 // 调整Canvas大小
 OralAnnotationSystem.prototype.resizeCanvas = function() {
+    // Canvas大小使用原始图片尺寸（不使用缩放，因为绘制时会考虑缩放，通过CSS transform显示）
     this.canvas.width = this.image.width;
     this.canvas.height = this.image.height;
+    
+    // 更新Canvas的CSS样式以匹配图片的显示（包括缩放和偏移）
+    this.updateCanvasStyle();
+    
     this.redrawCanvas();
+};
+
+// 更新Canvas样式以匹配图片的显示
+OralAnnotationSystem.prototype.updateCanvasStyle = function() {
+    if (!this.canvas || !this.image) return;
+    
+    // 设置Canvas的transform以匹配图片
+    this.canvas.style.transform = `translate(${this.imagePanX}px, ${this.imagePanY}px) scale(${this.imageScale})`;
+    this.canvas.style.transformOrigin = '0 0';
+};
+
+// 更新图片和Canvas的transform
+OralAnnotationSystem.prototype.updateImageTransform = function() {
+    if (!this.image) return;
+    
+    // 更新图片的transform
+    this.image.style.transform = `translate(${this.imagePanX}px, ${this.imagePanY}px) scale(${this.imageScale})`;
+    this.image.style.transformOrigin = '0 0';
+    
+    // 更新Canvas的transform
+    this.updateCanvasStyle();
 };
 
 // 初始化事件监听
@@ -278,14 +316,19 @@ OralAnnotationSystem.prototype.handleMouseMove = function(e) {
         this.redrawCanvas();
         this.drawCurrentPolygon();
         
-        // 显示预览线
+        // 显示预览线（canvas使用原始尺寸，直接使用原始坐标）
         var lastPoint = this.currentPoints[this.currentPoints.length - 1];
+        var lastX = lastPoint.x;
+        var lastY = lastPoint.y;
+        var coordsX = coords.x;
+        var coordsY = coords.y;
+        
         this.ctx.strokeStyle = this.getColor() + '80';
         this.ctx.lineWidth = 2;
         this.ctx.setLineDash([5, 5]);
         this.ctx.beginPath();
-        this.ctx.moveTo(lastPoint.x, lastPoint.y);
-        this.ctx.lineTo(coords.x, coords.y);
+        this.ctx.moveTo(lastX, lastY);
+        this.ctx.lineTo(coordsX, coordsY);
         this.ctx.stroke();
         this.ctx.setLineDash([]);
     } else if (this.drawMode === 'freehand' && this.isDrawing && this.currentPath.length > 0) {
@@ -302,10 +345,12 @@ OralAnnotationSystem.prototype.handleMouseMove = function(e) {
         // 绘制预览曲线（包含鼠标位置）
         this.drawPreviewPath(previewPath);
         
-        // 在鼠标位置显示预览点标记
+        // 在鼠标位置显示预览点标记（canvas使用原始尺寸，直接使用原始坐标）
+        var coordsX = coords.x;
+        var coordsY = coords.y;
         this.ctx.fillStyle = this.getColor() + '80'; // 半透明
         this.ctx.beginPath();
-        this.ctx.arc(coords.x, coords.y, 5, 0, 2 * Math.PI);
+        this.ctx.arc(coordsX, coordsY, 5, 0, 2 * Math.PI);
         this.ctx.fill();
     }
 };
@@ -343,11 +388,32 @@ OralAnnotationSystem.prototype.handleKeyDown = function(e) {
 
 // 获取Canvas坐标
 OralAnnotationSystem.prototype.getCanvasCoords = function(e) {
-    var rect = this.canvas.getBoundingClientRect();
-    return {
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top
-    };
+    if (!this.canvas || !this.image) return {x: 0, y: 0};
+    
+    // 获取图片容器的位置
+    var container = this.image.parentElement;
+    var containerRect = container.getBoundingClientRect();
+    
+    // 计算相对于容器的坐标
+    var x = e.clientX - containerRect.left;
+    var y = e.clientY - containerRect.top;
+    
+    // 考虑容器的padding和border
+    var containerStyle = window.getComputedStyle(container);
+    var paddingLeft = parseFloat(containerStyle.paddingLeft) || 0;
+    var paddingTop = parseFloat(containerStyle.paddingTop) || 0;
+    x -= paddingLeft;
+    y -= paddingTop;
+    
+    // 转换为相对于原始图片的坐标（考虑缩放和偏移）
+    x = (x - this.imagePanX) / this.imageScale;
+    y = (y - this.imagePanY) / this.imageScale;
+    
+    // 确保坐标在图片范围内
+    x = Math.max(0, Math.min(x, this.image.width));
+    y = Math.max(0, Math.min(y, this.image.height));
+    
+    return {x: x, y: y};
 };
 
 // 获取当前颜色
@@ -361,13 +427,24 @@ OralAnnotationSystem.prototype.drawCurrentPolygon = function() {
     
     var color = this.getColor();
     
+    // 将原始图片坐标转换为canvas坐标
+    // currentPoints存储的是原始图片坐标（通过getCanvasCoords获取，已经是原始图片尺寸的坐标）
+    // canvas使用原始尺寸，通过CSS transform缩放，所以绘制时直接使用原始坐标
+    var canvasPoints = [];
+    for (var i = 0; i < this.currentPoints.length; i++) {
+        // currentPoints中的坐标已经是原始图片坐标，canvas使用原始尺寸，直接使用即可
+        var x = this.currentPoints[i].x;
+        var y = this.currentPoints[i].y;
+        canvasPoints.push({x: x, y: y});
+    }
+    
     // 绘制顶点
     this.ctx.fillStyle = color;
     this.ctx.strokeStyle = color;
     this.ctx.lineWidth = 3;
     
-    for (var i = 0; i < this.currentPoints.length; i++) {
-        var point = this.currentPoints[i];
+    for (var i = 0; i < canvasPoints.length; i++) {
+        var point = canvasPoints[i];
         this.ctx.beginPath();
         this.ctx.arc(point.x, point.y, 5, 0, 2 * Math.PI);
         this.ctx.fill();
@@ -383,11 +460,11 @@ OralAnnotationSystem.prototype.drawCurrentPolygon = function() {
     }
     
     // 绘制边
-    if (this.currentPoints.length > 1) {
+    if (canvasPoints.length > 1) {
         this.ctx.beginPath();
-        this.ctx.moveTo(this.currentPoints[0].x, this.currentPoints[0].y);
-        for (var i = 1; i < this.currentPoints.length; i++) {
-            this.ctx.lineTo(this.currentPoints[i].x, this.currentPoints[i].y);
+        this.ctx.moveTo(canvasPoints[0].x, canvasPoints[0].y);
+        for (var i = 1; i < canvasPoints.length; i++) {
+            this.ctx.lineTo(canvasPoints[i].x, canvasPoints[i].y);
         }
         this.ctx.stroke();
     }
@@ -513,13 +590,24 @@ OralAnnotationSystem.prototype.drawCurrentPath = function() {
     
     var color = this.getColor();
     
+    // 将原始图片坐标转换为canvas坐标
+    // currentPath存储的是原始图片坐标（通过getCanvasCoords获取，已经是原始图片尺寸的坐标）
+    // canvas使用原始尺寸，通过CSS transform缩放，所以绘制时直接使用原始坐标
+    var canvasPath = [];
+    for (var i = 0; i < this.currentPath.length; i++) {
+        // currentPath中的坐标已经是原始图片坐标，canvas使用原始尺寸，直接使用即可
+        var x = this.currentPath[i].x;
+        var y = this.currentPath[i].y;
+        canvasPath.push({x: x, y: y});
+    }
+    
     // 绘制顶点（类似多边形模式）
     this.ctx.fillStyle = color;
     this.ctx.strokeStyle = color;
     this.ctx.lineWidth = 3;
     
-    for (var i = 0; i < this.currentPath.length; i++) {
-        var point = this.currentPath[i];
+    for (var i = 0; i < canvasPath.length; i++) {
+        var point = canvasPath[i];
         this.ctx.beginPath();
         this.ctx.arc(point.x, point.y, 5, 0, 2 * Math.PI);
         this.ctx.fill();
@@ -535,8 +623,8 @@ OralAnnotationSystem.prototype.drawCurrentPath = function() {
     }
     
     // 如果有至少2个点，绘制曲线（绘制过程中不闭合，完成时才闭合）
-    if (this.currentPath.length >= 2) {
-        this.drawPathCurve(this.currentPath, false);
+    if (canvasPath.length >= 2) {
+        this.drawPathCurve(canvasPath, false);
         // 绘制过程中不显示闭合线段，只有完成绘制后才闭合
     }
 };
@@ -545,6 +633,8 @@ OralAnnotationSystem.prototype.drawCurrentPath = function() {
 OralAnnotationSystem.prototype.drawPreviewPath = function(previewPath) {
     if (previewPath.length < 2) return;
     
+    // canvas使用原始尺寸，通过CSS transform缩放，所以绘制时直接使用原始坐标
+    // previewPath中的坐标已经是原始图片坐标，直接使用即可
     // 只绘制曲线，不绘制顶点标记（顶点标记在drawCurrentPath中已绘制）
     // 预览时不闭合，让用户看到曲线效果
     this.drawPathCurve(previewPath, true);
@@ -618,12 +708,17 @@ OralAnnotationSystem.prototype.finishDrawing = function() {
         return;
     }
     
-    // 转换为相对坐标
+    // 将drawMode添加到attributes中，确保保存到后端
+    attributes.drawMode = this.drawMode;
+    
+    // 转换为相对坐标（使用原始图片尺寸，而不是canvas尺寸）
+    var originalWidth = this.image.width;
+    var originalHeight = this.image.height;
     var relativePoints = [];
     for (var i = 0; i < points.length; i++) {
         relativePoints.push({
-            x: points[i].x / this.canvas.width,
-            y: points[i].y / this.canvas.height
+            x: points[i].x / originalWidth,
+            y: points[i].y / originalHeight
         });
     }
     
@@ -636,7 +731,7 @@ OralAnnotationSystem.prototype.finishDrawing = function() {
         attributes: attributes,
         notes: $('#annotationNotes').val() || '',
         visible: true, // 默认可见
-        drawMode: this.drawMode // 保存绘制模式，用于区分多边形和曲线
+        drawMode: this.drawMode // 保存绘制模式，用于区分多边形和曲线（同时保存在attributes中）
     };
     
     this.annotations.push(annotation);
@@ -694,30 +789,44 @@ OralAnnotationSystem.prototype.redrawCanvas = function() {
 OralAnnotationSystem.prototype.drawAnnotation = function(ann, isSelected) {
     if (!ann.points || ann.points.length < 2) return;
     
-    // 转换为绝对坐标
+    // 转换为绝对坐标（使用原始图片尺寸，canvas使用原始尺寸，通过CSS transform缩放）
+    var originalWidth = this.image.width;
+    var originalHeight = this.image.height;
     var points = [];
     for (var i = 0; i < ann.points.length; i++) {
-        points.push({
-            x: ann.points[i].x * this.canvas.width,
-            y: ann.points[i].y * this.canvas.height
-        });
+        // 相对坐标转换为原始图片坐标（canvas使用原始尺寸，不需要乘以scale）
+        var x = ann.points[i].x * originalWidth;
+        var y = ann.points[i].y * originalHeight;
+        points.push({x: x, y: y});
     }
     
     this.ctx.strokeStyle = isSelected ? '#FFFF00' : ann.color;
     this.ctx.fillStyle = (ann.color || '#000000') + '30';
     this.ctx.lineWidth = isSelected ? 4 : 2;
     
-    // 判断是曲线还是多边形（通过drawMode属性或点数判断）
-    var isCurve = ann.drawMode === 'freehand' || (ann.points.length >= 2 && ann.points.length <= 10);
+    // 判断是曲线还是多边形（优先使用drawMode属性，如果没有则根据点数判断）
+    var drawMode = ann.drawMode;
+    // 如果顶层没有drawMode，尝试从attributes中读取
+    if (!drawMode && ann.attributes) {
+        try {
+            var attrs = typeof ann.attributes === 'string' ? JSON.parse(ann.attributes) : ann.attributes;
+            if (attrs && attrs.drawMode) {
+                drawMode = attrs.drawMode;
+                // 同时更新顶层的drawMode，方便后续使用
+                ann.drawMode = drawMode;
+            }
+        } catch(e) {
+            console.warn('解析attributes失败:', e);
+        }
+    }
+    // 判断是否为曲线：只有当drawMode明确为'freehand'时才是曲线
+    // 如果drawMode为'polygon'或未设置，都按多边形处理
+    var isCurve = drawMode === 'freehand';
     
     if (isCurve) {
         // 绘制曲线（闭合）
         this.ctx.beginPath();
-        this.drawPathCurveForPoints(points, false);
-        // 闭合曲线：从最后一个点连回第一个点
-        if (points.length >= 2) {
-            this.ctx.lineTo(points[0].x, points[0].y);
-        }
+        this.drawPathCurveForPoints(points, false, true);  // 第三个参数表示需要闭合
         // 曲线填充和描边
         this.ctx.closePath();
         this.ctx.fill();
@@ -749,7 +858,7 @@ OralAnnotationSystem.prototype.drawAnnotation = function(ann, isSelected) {
 };
 
 // 为点数组绘制曲线（用于绘制已保存的标注）
-OralAnnotationSystem.prototype.drawPathCurveForPoints = function(points, isPreview) {
+OralAnnotationSystem.prototype.drawPathCurveForPoints = function(points, isPreview, shouldClose) {
     if (points.length < 2) return;
     
     // 注意：这个函数在drawAnnotation中被调用，此时this.getColor()可能返回的是当前标注类型的颜色
@@ -768,6 +877,20 @@ OralAnnotationSystem.prototype.drawPathCurveForPoints = function(points, isPrevi
     if (points.length === 2) {
         // 两个点：直线
         this.ctx.lineTo(points[1].x, points[1].y);
+        // 如果需要闭合，添加闭合曲线段
+        if (shouldClose) {
+            // 使用第一个点和第二个点作为控制点，创建闭合曲线
+            var p0 = points[1];
+            var p1 = points[1];
+            var p2 = points[0];
+            var p3 = points[0];
+            var segments = 20;
+            for (var j = 1; j <= segments; j++) {
+                var t = j / segments;
+                var point = this.catmullRomPoint(p0, p1, p2, p3, t);
+                this.ctx.lineTo(point.x, point.y);
+            }
+        }
     } else if (points.length === 3) {
         // 三个点：使用Catmull-Rom曲线，确保经过所有点
         // 第一段：从points[0]到points[1]
@@ -790,6 +913,18 @@ OralAnnotationSystem.prototype.drawPathCurveForPoints = function(points, isPrevi
             var t = j / segments;
             var point = this.catmullRomPoint(p0_2, p1_2, p2_2, p3_2, t);
             this.ctx.lineTo(point.x, point.y);
+        }
+        // 如果需要闭合，添加从最后一个点到第一个点的曲线段
+        if (shouldClose) {
+            var p0_close = points[1];
+            var p1_close = points[2];
+            var p2_close = points[0];
+            var p3_close = points[0];
+            for (var j = 1; j <= segments; j++) {
+                var t = j / segments;
+                var point = this.catmullRomPoint(p0_close, p1_close, p2_close, p3_close, t);
+                this.ctx.lineTo(point.x, point.y);
+            }
         }
     } else {
         // 四个或更多点：使用Catmull-Rom样条曲线
@@ -825,11 +960,36 @@ OralAnnotationSystem.prototype.drawPathCurveForPoints = function(points, isPrevi
                 this.ctx.lineTo(point.x, point.y);
             }
         }
+        
+        // 如果需要闭合，添加从最后一个点到第一个点的曲线段
+        if (shouldClose && points.length >= 3) {
+            var lastIdx = points.length - 1;
+            var p0_close, p1_close, p2_close, p3_close;
+            
+            if (points.length === 4) {
+                // 四个点：使用倒数第二个点、最后一个点、第一个点、第二个点
+                p0_close = points[lastIdx - 1];
+                p1_close = points[lastIdx];
+                p2_close = points[0];
+                p3_close = points[1];
+            } else {
+                // 更多点：使用倒数第二个点、最后一个点、第一个点、第二个点
+                p0_close = points[lastIdx - 1];
+                p1_close = points[lastIdx];
+                p2_close = points[0];
+                p3_close = points[1];
+            }
+            
+            var segments = 20;
+            for (var j = 1; j <= segments; j++) {
+                var t = j / segments;
+                var point = this.catmullRomPoint(p0_close, p1_close, p2_close, p3_close, t);
+                this.ctx.lineTo(point.x, point.y);
+            }
+        }
     }
     
     this.ctx.setLineDash([]);
-    
-    // 注意：如果需要闭合曲线，调用者需要手动添加闭合线段
 };
 
 // 获取标注标签
@@ -1146,9 +1306,27 @@ OralAnnotationSystem.prototype.loadAnnotations = function() {
             if (response.success) {
                 self.annotations = response.annotations || [];
                 // 确保所有标注都有visible属性（兼容旧数据）
+                // 同时确保drawMode从attributes中提取到顶层（如果存在）
                 for (var i = 0; i < self.annotations.length; i++) {
                     if (self.annotations[i].visible === undefined) {
                         self.annotations[i].visible = true;
+                    }
+                    // 确保attributes是对象（后端返回的已经是对象）
+                    var ann = self.annotations[i];
+                    if (ann.attributes) {
+                        // 如果attributes是字符串，解析它
+                        if (typeof ann.attributes === 'string') {
+                            try {
+                                ann.attributes = JSON.parse(ann.attributes);
+                            } catch(e) {
+                                console.warn('解析attributes失败:', e);
+                                ann.attributes = {};
+                            }
+                        }
+                        // 从attributes中提取drawMode到顶层
+                        if (ann.attributes.drawMode && !ann.drawMode) {
+                            ann.drawMode = ann.attributes.drawMode;
+                        }
                     }
                 }
                 self.updateAnnotationsList();
@@ -1174,6 +1352,10 @@ OralAnnotationSystem.prototype.saveAnnotations = function() {
             var updatedAttributes = this.collectAttributes();
             // 更新标注的属性（即使attributes为空对象也要更新，以清除之前的属性）
             selectedAnn.attributes = updatedAttributes || {};
+            // 确保drawMode被保存到attributes中（如果标注已有drawMode，保留它）
+            if (selectedAnn.drawMode) {
+                selectedAnn.attributes.drawMode = selectedAnn.drawMode;
+            }
             // 更新牙位（如果表单中有）
             if (updatedAttributes && updatedAttributes.tooth_position) {
                 selectedAnn.tooth_position = updatedAttributes.tooth_position;
@@ -1186,6 +1368,19 @@ OralAnnotationSystem.prototype.saveAnnotations = function() {
             if (notes !== undefined && notes !== null) {
                 selectedAnn.notes = notes;
             }
+        }
+    }
+    
+    // 确保所有标注的drawMode都被保存到attributes中
+    for (var i = 0; i < this.annotations.length; i++) {
+        var ann = this.annotations[i];
+        // 如果标注有drawMode，确保它也在attributes中
+        if (ann.drawMode) {
+            // 确保attributes是对象
+            if (!ann.attributes || typeof ann.attributes !== 'object') {
+                ann.attributes = ann.attributes ? (typeof ann.attributes === 'string' ? JSON.parse(ann.attributes) : {}) : {};
+            }
+            ann.attributes.drawMode = ann.drawMode;
         }
     }
     
@@ -1998,4 +2193,126 @@ OralAnnotationSystem.prototype.getToothSelector = function() {
     html += '</select>';
     
     return html;
+};
+
+// ==================== 缩放功能 ====================
+
+// 初始化缩放事件
+OralAnnotationSystem.prototype.initZoomEvents = function() {
+    var self = this;
+    var container = this.image ? this.image.parentElement : null;
+    if (!container) return;
+    
+    // 鼠标滚轮缩放
+    container.addEventListener('wheel', function(e) {
+        if (e.ctrlKey || e.metaKey) {  // Ctrl/Cmd + 滚轮
+            e.preventDefault();
+            var delta = e.deltaY > 0 ? -self.scaleStep : self.scaleStep;
+            self.zoomImage(delta, e.clientX, e.clientY);
+        }
+    }, { passive: false });
+};
+
+// 缩放图片
+OralAnnotationSystem.prototype.zoomImage = function(delta, centerX, centerY) {
+    if (!this.image) return;
+    
+    var currentScale = this.imageScale;
+    var newScale = currentScale + delta;
+    
+    // 限制缩放范围
+    newScale = Math.max(this.minScale, Math.min(this.maxScale, newScale));
+    
+    if (newScale === currentScale) return;
+    
+    // 如果指定了中心点，以该点为中心缩放
+    if (centerX !== undefined && centerY !== undefined) {
+        var container = this.image.parentElement;
+        var containerRect = container.getBoundingClientRect();
+        var containerStyle = window.getComputedStyle(container);
+        var paddingLeft = parseFloat(containerStyle.paddingLeft) || 0;
+        var paddingTop = parseFloat(containerStyle.paddingTop) || 0;
+        
+        // 计算相对于容器的坐标
+        var x = centerX - containerRect.left - paddingLeft;
+        var y = centerY - containerRect.top - paddingTop;
+        
+        // 计算缩放中心点相对于图片的坐标
+        var imgX = (x - this.imagePanX) / currentScale;
+        var imgY = (y - this.imagePanY) / currentScale;
+        
+        // 调整偏移量，使缩放中心点保持不变
+        this.imagePanX = x - imgX * newScale;
+        this.imagePanY = y - imgY * newScale;
+    }
+    
+    this.imageScale = newScale;
+    this.resizeCanvas();
+    this.updateImageTransform();
+    this.updateZoomButtons();
+};
+
+// 放大
+OralAnnotationSystem.prototype.zoomIn = function() {
+    this.zoomImage(this.scaleStep);
+};
+
+// 缩小
+OralAnnotationSystem.prototype.zoomOut = function() {
+    this.zoomImage(-this.scaleStep);
+};
+
+// 重置缩放
+OralAnnotationSystem.prototype.zoomReset = function() {
+    this.imageScale = 1.0;
+    this.imagePanX = 0;
+    this.imagePanY = 0;
+    
+    this.resizeCanvas();
+    this.updateImageTransform();
+    this.updateZoomButtons();
+};
+
+// 适应窗口
+OralAnnotationSystem.prototype.zoomFit = function() {
+    if (!this.image) return;
+    
+    var container = this.image.parentElement;
+    var containerRect = container.getBoundingClientRect();
+    var containerStyle = window.getComputedStyle(container);
+    var paddingLeft = parseFloat(containerStyle.paddingLeft) || 0;
+    var paddingRight = parseFloat(containerStyle.paddingRight) || 0;
+    var paddingTop = parseFloat(containerStyle.paddingTop) || 0;
+    var paddingBottom = parseFloat(containerStyle.paddingBottom) || 0;
+    
+    var availableWidth = containerRect.width - paddingLeft - paddingRight;
+    var availableHeight = containerRect.height - paddingTop - paddingBottom;
+    
+    var imgWidth = this.image.width;
+    var imgHeight = this.image.height;
+    
+    // 计算适应窗口的缩放比例
+    var scaleX = availableWidth / imgWidth;
+    var scaleY = availableHeight / imgHeight;
+    var scale = Math.min(scaleX, scaleY, 1.0);  // 不超过原始大小
+    
+    this.imageScale = scale;
+    this.imagePanX = paddingLeft;
+    this.imagePanY = paddingTop;
+    
+    this.resizeCanvas();
+    this.updateImageTransform();
+    this.updateZoomButtons();
+};
+
+// 更新缩放按钮状态
+OralAnnotationSystem.prototype.updateZoomButtons = function() {
+    var scale = this.imageScale;
+    var scalePercent = Math.round(scale * 100);
+    
+    // 更新缩放比例显示
+    $('.zoom-level').text(scalePercent + '%');
+    
+    // 更新按钮状态
+    $('.btn-zoom-reset').prop('disabled', scale === 1.0);
 };

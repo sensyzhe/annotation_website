@@ -560,6 +560,11 @@
             <a href="{% if current_user.role == 'reviewer' %}{{ url_for('main.review_dashboard') }}{% else %}{{ url_for('main.patient.patients') }}{% endif %}" class="btn btn-secondary">
                 <i class="bi bi-arrow-left"></i> 返回{% if current_user.role == 'reviewer' %}审核工作台{% else %}列表{% endif %}
             </a>
+            {% if current_user.is_admin() %}
+            <button type="button" class="btn btn-info" onclick="saveTestSample({{ patient.id }})">
+                <i class="bi bi-save"></i> 保存为测试样例
+            </button>
+            {% endif %}
             {% if patient.uploader_id == current_user.id or current_user.is_admin() %}
             <button type="button" class="btn btn-danger" onclick="deletePatient({{ patient.id }})">
                 <i class="bi bi-trash"></i> 删除病人
@@ -1293,5 +1298,41 @@ function deletePatient(patientId) {
         }
     });
 }
+
+{% if current_user.is_admin() %}
+function saveTestSample(patientId) {
+    var name = prompt('请输入测试样例名称：');
+    if (!name || !name.trim()) {
+        return;
+    }
+    
+    var description = prompt('请输入测试样例描述（可选）：') || '';
+    
+    $.ajax({
+        url: '/annotation/admin/test_sample/save',
+        type: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({
+            patient_id: patientId,
+            name: name.trim(),
+            description: description.trim()
+        }),
+        success: function(response) {
+            if (response.success) {
+                alert('测试样例保存成功！');
+            } else {
+                alert('保存失败: ' + response.message);
+            }
+        },
+        error: function(xhr) {
+            var message = '保存失败，请重试';
+            if (xhr.responseJSON && xhr.responseJSON.message) {
+                message = xhr.responseJSON.message;
+            }
+            alert(message);
+        }
+    });
+}
+{% endif %}
 </script>
 {% endblock %}

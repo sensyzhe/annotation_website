@@ -11,7 +11,7 @@ main.register_blueprint(annotation.annotation_bp, url_prefix='')
 main.register_blueprint(review.review_bp, url_prefix='')
 main.register_blueprint(patient.patient_bp, url_prefix='')
 main.register_blueprint(medical_record.medical_record_bp, url_prefix='')
-main.register_blueprint(admin.admin_bp, url_prefix='')
+main.register_blueprint(admin.admin_bp, url_prefix='/admin')
 
 # 导出主蓝图
 __all__ = ['main']

@@ -2,7 +2,41 @@
 
 {% block title %}病历标注 - 口腔医学数据标注系统{% endblock %}
 
+{% block extra_css %}
+{% if readonly %}
+<style>
+    /* 只读模式：禁用所有表单输入 */
+    #recordForm input:not([type="hidden"]),
+    #recordForm textarea,
+    #recordForm select,
+    #recordForm button[type="submit"],
+    #completeBtn {
+        pointer-events: none;
+        opacity: 0.6;
+        background-color: #f8f9fa !important;
+    }
+    
+    /* 只读模式提示 */
+    .readonly-banner {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        padding: 15px;
+        text-align: center;
+        margin-bottom: 20px;
+        border-radius: 8px;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    }
+</style>
+{% endif %}
+{% endblock %}
+
 {% block content %}
+{% if readonly %}
+<div class="readonly-banner">
+    <i class="bi bi-eye-fill fs-4"></i>
+    <strong class="ms-2">只读模式 - 您正在查看病历标注内容，无法进行编辑</strong>
+</div>
+{% endif %}
 <div class="container-fluid mt-4">
     <div class="row">
         <!-- 左侧：病历图片和OCR结果 -->
@@ -2098,6 +2132,7 @@
                         
                         <!-- 操作按钮 -->
                         <div class="d-grid gap-2">
+                            {% if not readonly %}
                             <button type="submit" class="btn btn-primary btn-lg">
                                 <i class="bi bi-save"></i> 保存标注
                             </button>
@@ -2105,6 +2140,11 @@
                             <button type="button" class="btn btn-success btn-lg" id="completeBtn">
                                 <i class="bi bi-check-circle"></i> 完成病历标注
                             </button>
+                            {% else %}
+                            <div class="alert alert-info mb-0">
+                                <i class="bi bi-info-circle"></i> 只读模式：无法保存或完成标注
+                            </div>
+                            {% endif %}
                             
                             <div class="btn-group w-100">
                                 <a href="{{ url_for('main.view_patient', patient_id=patient.id) }}" class="btn btn-secondary">
@@ -3710,6 +3750,8 @@ $(document).ready(function() {
     toggleOffsetInput('lower_midline', 'lower_midline_mm', ['正']);
     toggleOffsetInput('facial_symmetry', 'facial_symmetry_mm', ['对称']);
     
+    // 保存表单（只读模式下禁用）
+    {% if not readonly %}
     $('#recordForm').submit(function(e) {
         e.preventDefault();
         
@@ -4052,8 +4094,10 @@ $(document).ready(function() {
             }
         });
     });
+    {% endif %}
     
-    // 完成标注按钮
+    // 完成标注按钮（只读模式下禁用）
+    {% if not readonly %}
     $('#completeBtn').click(function() {
         if (!confirm('确认完成病历标注？完成后将更新状态。')) return;
         
@@ -4073,6 +4117,7 @@ $(document).ready(function() {
             }
         });
     });
+    {% endif %}
     
     // 监听轮播切换事件，更新缩略图高亮
     var carousel = document.getElementById('medicalImageCarousel');

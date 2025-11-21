@@ -679,10 +679,37 @@ def get_ocr_results(patient_id):
     
     # 判断处理状态（使用llm_processing_status字段）
     status = 'completed'
-    if not medical_record.ocr_results and medical_record.created_at:
-        status = 'ocr_processing'  # OCR处理中
-    elif medical_record.ocr_results:
-        # 使用llm_processing_status字段判断大模型状态
+    
+    # 检查OCR结果是否存在
+    if not medical_record.ocr_results:
+        # OCR结果不存在，检查是否还在处理中
+        if medical_record.created_at:
+            from datetime import datetime, timedelta
+            time_since_created = datetime.utcnow() - medical_record.created_at
+            # 如果创建时间在5分钟内，可能还在处理中
+            if time_since_created < timedelta(minutes=5):
+                status = 'ocr_processing'  # OCR处理中
+            else:
+                # 超过5分钟还没有OCR结果，可能处理失败或已完成但结果为空
+                status = 'completed'
+        else:
+            status = 'ocr_processing'
+    else:
+        # OCR结果存在，解析并检查是否有文字
+        ocr_results_list = []
+        has_ocr_text = False
+        try:
+            ocr_results_list = json.loads(medical_record.ocr_results)
+            if isinstance(ocr_results_list, list):
+                # 检查是否有任何OCR结果包含文字
+                has_ocr_text = any(
+                    isinstance(r, dict) and r.get('full_text', '').strip()
+                    for r in ocr_results_list
+                )
+        except:
+            pass
+        
+        # OCR已完成（无论是否有文字），检查大模型状态
         llm_status = medical_record.llm_processing_status or 'not_started'
         if llm_status == 'processing':
             status = 'llm_processing'  # 大模型处理中
@@ -691,16 +718,9 @@ def get_ocr_results(patient_id):
         elif llm_status == 'completed' or medical_record.auto_filled_data:
             status = 'completed'  # 已完成
         elif llm_status == 'not_started':
-            # 检查是否有OCR文本，如果有但还没开始处理，可能是刚完成OCR
-            ocr_results_list = []
-            if medical_record.ocr_results:
-                try:
-                    ocr_results_list = json.loads(medical_record.ocr_results)
-                except:
-                    pass
-            has_ocr_text = any(r.get('full_text') for r in ocr_results_list if isinstance(r, dict))
+            # 大模型未开始
             if has_ocr_text:
-                # 检查OCR结果是否刚完成（最近2分钟内），可能大模型还没开始处理
+                # 有OCR文字，检查是否刚完成OCR（可能在等待大模型处理）
                 from datetime import datetime, timedelta
                 if medical_record.created_at:
                     time_since_created = datetime.utcnow() - medical_record.created_at
@@ -708,6 +728,9 @@ def get_ocr_results(patient_id):
                         status = 'llm_processing'  # 可能刚完成OCR，大模型即将开始
                     else:
                         status = 'llm_failed'  # 超过2分钟还没开始处理，可能失败
+            else:
+                # 没有OCR文字，OCR已完成，不需要大模型处理
+                status = 'completed'
     
     return jsonify({
         'success': True,
@@ -2473,14 +2496,56 @@ def export_data():
         
         # 导出标注信息JSON文件（如果选择了annotations选项）
         if 'annotations' in export_types:
+            from app.models import FacialAnnotation
+            
             for patient in approved_patients:
                 patient_folder = f"patient_{patient.internal_record_id or patient.id}/"
                 
+                # 导出面部标注（如果选择了facial类型）
+                if 'facial' in export_types:
+                    facial_annotation = FacialAnnotation.query.filter_by(patient_id=patient.id).first()
+                    if facial_annotation and facial_annotation.annotations_by_type:
+                        try:
+                            # annotations_by_type 实际存储的是 annotations_by_image（按图片ID组织）
+                            all_annotations = json.loads(facial_annotation.annotations_by_type)
+                            
+                            # 按图片ID分别导出，每张图片只包含自己的特征点
+                            facial_images = [img for img in patient.oral_images if img.image_type == 'facial']
+                            for idx, facial_image in enumerate(facial_images):
+                                image_id_str = str(facial_image.id)
+                                
+                                # 只导出该图片的标注数据
+                                if image_id_str in all_annotations:
+                                    image_annotation = all_annotations[image_id_str]
+                                    
+                                    # 构建只包含该图片数据的导出结构
+                                    export_data = {
+                                        'image_id': facial_image.id,
+                                        'image_path': facial_image.image_path,
+                                        'photo_type': image_annotation.get('photo_type', facial_image.photo_type),
+                                        'landmark_points': image_annotation.get('landmark_points', []),
+                                        'annotation_data': image_annotation.get('annotation_data', {}),
+                                        'measurements': image_annotation.get('measurements', {}),
+                                        'lip_contours': image_annotation.get('lip_contours')
+                                    }
+                                    
+                                    # 根据照片类型命名文件
+                                    photo_type = export_data['photo_type'] or 'unknown'
+                                    facial_json = json.dumps(export_data, ensure_ascii=False, indent=2)
+                                    filename = f'facial_{photo_type}_{idx+1}_annotations.json'
+                                    zf.writestr(patient_folder + filename, facial_json.encode('utf-8'))
+                                    print(f"[导出] 已添加面部标注: {patient_folder}{filename} (图片ID: {facial_image.id})")
+                            
+                        except (json.JSONDecodeError, TypeError) as e:
+                            print(f"[导出] 面部标注JSON解析失败 (patient_id: {patient.id}): {str(e)}")
+                
+                # 导出口腔内标注
                 for idx, oral_image in enumerate(patient.oral_images):
                     # 检查是否应该导出此图片的标注
                     should_export_annotation = False
-                    if oral_image.image_type == 'facial' and 'facial' in export_types:
-                        should_export_annotation = True
+                    if oral_image.image_type == 'facial':
+                        # 面部图片的标注已经在上面统一导出，这里跳过
+                        continue
                     elif (oral_image.image_type == 'intraoral' or oral_image.image_type is None) and 'intraoral' in export_types:
                         should_export_annotation = True
                     
@@ -2495,14 +2560,29 @@ def export_data():
                                 'notes': ann.notes or ''
                             }
                             # 解析attributes JSON
+                            draw_mode = None
                             if ann.attributes:
                                 try:
                                     attrs = json.loads(ann.attributes)
                                     ann_data['attributes'] = attrs
+                                    # 从attributes中提取drawMode作为顶级字段，方便识别
+                                    if 'drawMode' in attrs:
+                                        draw_mode = attrs['drawMode']
+                                        ann_data['drawMode'] = draw_mode
                                 except (json.JSONDecodeError, TypeError):
                                     ann_data['attributes'] = {}
                             else:
                                 ann_data['attributes'] = {}
+                            
+                            # 确保drawMode字段存在（即使attributes中没有，也要根据points数量推断）
+                            if 'drawMode' not in ann_data or not ann_data['drawMode']:
+                                # 如果没有drawMode，根据points数量推断（多边形通常点数较少，曲线点数较多）
+                                points = ann_data['points']
+                                if points and len(points) > 10:
+                                    ann_data['drawMode'] = 'freehand'  # 曲线
+                                else:
+                                    ann_data['drawMode'] = 'polygon'  # 多边形
+                            
                             annotations_list.append(ann_data)
                         
                         annotations_json = json.dumps(annotations_list, ensure_ascii=False, indent=2)
@@ -2533,17 +2613,28 @@ def export_data():
                                 'points': json.loads(ann.points) if ann.points else [],
                             }
                             # 解析attributes JSON
+                            draw_mode = None
                             if ann.attributes:
                                 try:
                                     attrs = json.loads(ann.attributes) if isinstance(ann.attributes, str) else ann.attributes
                                     ann_data['attributes'] = attrs
                                     # 从attributes中提取drawMode
                                     if 'drawMode' in attrs:
-                                        ann_data['drawMode'] = attrs['drawMode']
+                                        draw_mode = attrs['drawMode']
+                                        ann_data['drawMode'] = draw_mode
                                 except (json.JSONDecodeError, TypeError):
                                     ann_data['attributes'] = {}
                             else:
                                 ann_data['attributes'] = {}
+                            
+                            # 确保drawMode字段存在（即使attributes中没有，也要根据points数量推断）
+                            if 'drawMode' not in ann_data or not ann_data['drawMode']:
+                                # 如果没有drawMode，根据points数量推断（多边形通常点数较少，曲线点数较多）
+                                points = ann_data['points']
+                                if points and len(points) > 10:
+                                    ann_data['drawMode'] = 'freehand'  # 曲线
+                                else:
+                                    ann_data['drawMode'] = 'polygon'  # 多边形
                             
                             annotations_data.append(ann_data)
                         
@@ -2723,19 +2814,58 @@ def generate_json_report(patients, export_types=None):
                         'notes': ann.notes or ''
                     }
                     # 解析attributes JSON
+                    draw_mode = None
                     if ann.attributes:
                         try:
                             attrs = json.loads(ann.attributes)
                             ann_data['attributes'] = attrs
+                            # 从attributes中提取drawMode作为顶级字段，方便识别
+                            if 'drawMode' in attrs:
+                                draw_mode = attrs['drawMode']
+                                ann_data['drawMode'] = draw_mode
                         except (json.JSONDecodeError, TypeError):
                             ann_data['attributes'] = {}
                     else:
                         ann_data['attributes'] = {}
+                    
+                    # 确保drawMode字段存在（即使attributes中没有，也要根据points数量推断）
+                    if 'drawMode' not in ann_data or not ann_data['drawMode']:
+                        # 如果没有drawMode，根据points数量推断（多边形通常点数较少，曲线点数较多）
+                        points = ann_data['points']
+                        if points and len(points) > 10:
+                            ann_data['drawMode'] = 'freehand'  # 曲线
+                        else:
+                            ann_data['drawMode'] = 'polygon'  # 多边形
+                    
                     annotations_list.append(ann_data)
                 
                 oral_data['annotations'] = annotations_list
             else:
                 oral_data['annotations'] = []
+            
+            # 如果是面部图片，添加面部标注数据（只包含当前图片的标注）
+            if oral_image.image_type == 'facial' and 'annotations' in export_types:
+                from app.models import FacialAnnotation
+                facial_annotation = FacialAnnotation.query.filter_by(patient_id=patient.id).first()
+                if facial_annotation and facial_annotation.annotations_by_type:
+                    try:
+                        # annotations_by_type 实际存储的是 annotations_by_image（按图片ID组织）
+                        all_facial_data = json.loads(facial_annotation.annotations_by_type)
+                        
+                        # 只提取当前图片的标注数据
+                        image_id_str = str(oral_image.id)
+                        if image_id_str in all_facial_data:
+                            # 只包含当前图片的标注数据
+                            oral_data['facial_annotations'] = {
+                                image_id_str: all_facial_data[image_id_str]
+                            }
+                        else:
+                            # 当前图片没有标注数据
+                            oral_data['facial_annotations'] = {}
+                    except (json.JSONDecodeError, TypeError):
+                        oral_data['facial_annotations'] = {}
+                else:
+                    oral_data['facial_annotations'] = {}
             
             patient_data['oral_images'].append(oral_data)
         

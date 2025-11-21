@@ -76,9 +76,9 @@
                                         <small class="text-muted">标注时间：{{ r.updated_at|beijing_time('%m-%d %H:%M') }}</small>
                                         {% endif %}
                                             </div>
-                                    <button class="btn btn-sm btn-outline-primary" onclick="showMedicalRecordPreview({{ r.patient_id }})">
+                                    <a href="{{ url_for('main.medical_record.annotate_medical_record', patient_id=r.patient_id) }}?readonly=true" class="btn btn-sm btn-outline-primary">
                                         <i class="bi bi-info-circle"></i> 查看详细
-                                        </button>
+                                    </a>
                                 </div>
                             </div>
                         </div>
@@ -222,8 +222,8 @@
                                         </div>
                                         {% endif %}
                                     </div>
-                                    <a href="{{ url_for('main.view_patient', patient_id=r.patient_id) }}" class="btn btn-sm btn-outline-primary" target="_blank">
-                                        <i class="bi bi-eye"></i> 查看
+                                    <a href="{{ url_for('main.medical_record.annotate_medical_record', patient_id=r.patient_id) }}?readonly=true" class="btn btn-sm btn-outline-primary">
+                                        <i class="bi bi-info-circle"></i> 查看详细
                                     </a>
                                 </div>
                         </li>
@@ -548,7 +548,7 @@ function showFacialAnnotationPreview(imageSrc, imageId, patientId, photoType) {
                             
                             if (imageData) {
                                 // 绘制特征点
-                                drawFacialLandmarksOnCanvas(canvas, img, imageData);
+                                drawFacialLandmarksOnCanvas(canvas, img, imageData, photoType);
                                 
                                 // 显示标注信息
                                 let html = '';
@@ -556,12 +556,14 @@ function showFacialAnnotationPreview(imageSrc, imageId, patientId, photoType) {
                                     html += '<div class="mb-3"><strong>备注：</strong>' + escapeHtml(data.notes) + '</div>';
                                 }
                                 
-                                // 特征点
+                                // 特征点（显示全称和缩写）
                                 const landmarks = imageData.landmark_points || [];
                                 if (landmarks.length > 0) {
+                                    const currentPhotoType = imageData.photo_type || photoType || 'frontal';
                                     html += '<div class="mb-3"><strong>特征点：</strong><br>';
                                     landmarks.forEach(function(lm) {
-                                        html += '<span class="badge bg-secondary me-1 mb-1">' + escapeHtml(lm.name) + '</span>';
+                                        const displayText = getLandmarkDisplayText(currentPhotoType, lm.name);
+                                        html += '<span class="badge bg-secondary me-1 mb-1">' + escapeHtml(displayText) + '</span>';
                                     });
                                     html += '</div>';
                                 }
@@ -597,43 +599,191 @@ function showFacialAnnotationPreview(imageSrc, imageId, patientId, photoType) {
 }
 
 // 在Canvas上绘制面部特征点
-function drawFacialLandmarksOnCanvas(canvas, img, imageData) {
+function drawFacialLandmarksOnCanvas(canvas, img, imageData, photoType) {
     canvas.width = img.offsetWidth || img.clientWidth;
     canvas.height = img.offsetHeight || img.clientHeight;
     
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     
-    const landmarkPoints = imageData.landmark_points || [];
-    if (landmarkPoints.length === 0) return;
-    
     const scaleX = canvas.width / img.naturalWidth;
     const scaleY = canvas.height / img.naturalHeight;
+    
+    // 获取照片类型（优先使用imageData中的，否则使用参数）
+    const currentPhotoType = imageData.photo_type || photoType || 'frontal';
+    
+    // 绘制唇缘轮廓（如果存在，优先绘制，这样特征点会显示在上面）
+    const lipContours = imageData.lip_contours;
+    if (lipContours) {
+        // 绘制外唇轮廓（优先使用平滑版本）
+        const outerLip = lipContours.outer_lip_smooth || lipContours.outer_lip;
+        if (outerLip && outerLip.length > 0) {
+            ctx.beginPath();
+            ctx.strokeStyle = '#00ff00';  // 绿色
+            ctx.lineWidth = 2;
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+            
+            for (let i = 0; i < outerLip.length; i++) {
+                const x = outerLip[i].x * img.naturalWidth * scaleX;
+                const y = outerLip[i].y * img.naturalHeight * scaleY;
+                if (i === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            }
+            ctx.closePath();
+            ctx.stroke();
+        }
+        
+        // 绘制内唇轮廓（优先使用平滑版本）
+        const innerLip = lipContours.inner_lip_smooth || lipContours.inner_lip;
+        if (innerLip && innerLip.length > 0) {
+            ctx.beginPath();
+            ctx.strokeStyle = '#ff00ff';  // 洋红色
+            ctx.lineWidth = 2;
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+            
+            for (let i = 0; i < innerLip.length; i++) {
+                const x = innerLip[i].x * img.naturalWidth * scaleX;
+                const y = innerLip[i].y * img.naturalHeight * scaleY;
+                if (i === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            }
+            ctx.closePath();
+            ctx.stroke();
+        }
+    }
+    
+    // 绘制特征点
+    const landmarkPoints = imageData.landmark_points || [];
+    if (landmarkPoints.length === 0) return;
     
     landmarkPoints.forEach(function(landmark) {
         const x = landmark.x * img.naturalWidth * scaleX;
         const y = landmark.y * img.naturalHeight * scaleY;
         
+        // 判断是否为微笑照，微笑照的特征点大小减半
+        const isSmile = currentPhotoType === 'smile';
+        const radius = isSmile ? 2 : 4;  // 与标注界面一致
+        
         // 绘制特征点
         ctx.fillStyle = '#ff0000';
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.arc(x, y, 6, 0, 2 * Math.PI);
+        ctx.arc(x, y, radius, 0, 2 * Math.PI);
         ctx.fill();
         ctx.stroke();
         
-        // 绘制标签
-        ctx.font = 'bold 12px Arial';
+        // 获取缩写（与标注界面一致）
+        // 对于微笑照的牙部特征点，只显示编号（1, 2, 3, 4, 5）
+        let displayText = '';
+        if (currentPhotoType === 'smile' && landmark.name && landmark.name.indexOf('牙部特征点') === 0) {
+            // 提取编号：从"牙部特征点1"中提取"1"
+            const match = landmark.name.match(/牙部特征点(\d+)/);
+            if (match && match[1]) {
+                displayText = match[1];
+            } else {
+                // 如果匹配失败，使用getLandmarkAbbreviation作为后备
+                displayText = getLandmarkAbbreviation(currentPhotoType, landmark.name);
+            }
+        } else {
+            // 其他情况使用正常的缩写
+            displayText = getLandmarkAbbreviation(currentPhotoType, landmark.name);
+        }
+        
+        // 绘制标签（显示缩写，放在点的右侧）
+        ctx.font = 'bold 11px Arial';
         ctx.fillStyle = '#000000';
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 3;
-        const textWidth = ctx.measureText(landmark.name).width;
-        const textX = x - textWidth / 2;
-        const textY = y - 15;
-        ctx.strokeText(landmark.name, textX, textY);
-        ctx.fillText(landmark.name, textX, textY);
+        ctx.lineWidth = 2;
+        
+        // 文字位置：点在左侧，文字在右侧，间距8像素
+        const textX = x + 8;
+        const textY = y + 4;  // 垂直居中（稍微偏下一点，因为文字基线）
+        
+        // 绘制文字背景
+        ctx.strokeText(displayText, textX, textY);
+        ctx.fillText(displayText, textX, textY);
     });
+}
+
+// 特征点定义（全称和缩写）- 与facial_annotation_unified.js保持一致
+const landmarkDefinitions = {
+    frontal: [
+        {fullName: '左瞳孔中心点', abbreviation: '左瞳孔'},
+        {fullName: '右瞳孔中心点', abbreviation: '右瞳孔'},
+        {fullName: '左颧骨点', abbreviation: '左颧骨'},
+        {fullName: '右颧骨点', abbreviation: '右颧骨'},
+        {fullName: '左下颌角点', abbreviation: '左下颌角'},
+        {fullName: '右下颌角点', abbreviation: '右下颌角'},
+        {fullName: '左嘴角点', abbreviation: '左嘴角'},
+        {fullName: '右嘴角点', abbreviation: '右嘴角'},
+        {fullName: '颏点', abbreviation: '颏点'}
+    ],
+    lateral: [
+        {fullName: '眉间点', abbreviation: 'G'},
+        {fullName: '软组织鼻根点', abbreviation: 'N\''},
+        {fullName: '鼻梁点', abbreviation: 'Bri'},
+        {fullName: '鼻顶点', abbreviation: 'Prn'},
+        {fullName: '鼻小柱点', abbreviation: 'Cm'},
+        {fullName: '鼻中隔下点', abbreviation: 'Sn'},
+        {fullName: '软组织上牙槽座点', abbreviation: 'A\''},
+        {fullName: '上唇缘点', abbreviation: 'UL\''},
+        {fullName: '上唇突点', abbreviation: 'Ls'},
+        {fullName: '上口点', abbreviation: 'Stms'},
+        {fullName: '下口点', abbreviation: 'Stmi'},
+        {fullName: '下唇突点', abbreviation: 'Li'},
+        {fullName: '下唇缘点', abbreviation: 'LL\''},
+        {fullName: '颏唇沟点', abbreviation: 'Si'},
+        {fullName: '软组织颏前点', abbreviation: 'Pog\''},
+        {fullName: '软组织颏顶点', abbreviation: 'Gn\''},
+        {fullName: '软组织颏下点', abbreviation: 'Me\''}
+    ],
+    smile: [
+        {fullName: '牙部特征点1', abbreviation: '1', description: '最左侧'},
+        {fullName: '牙部特征点2', abbreviation: '2', description: '偏左侧'},
+        {fullName: '牙部特征点3', abbreviation: '3', description: '中线'},
+        {fullName: '牙部特征点4', abbreviation: '4', description: '偏右侧'},
+        {fullName: '牙部特征点5', abbreviation: '5', description: '最右侧'}
+    ]
+};
+
+// 获取特征点的缩写（画布上显示用）
+function getLandmarkAbbreviation(photoType, fullName) {
+    const landmarks = landmarkDefinitions[photoType];
+    if (!landmarks) return fullName;
+    
+    for (let i = 0; i < landmarks.length; i++) {
+        if (landmarks[i].fullName === fullName) {
+            return landmarks[i].abbreviation;
+        }
+    }
+    return fullName; // 如果找不到，返回原名称
+}
+
+// 获取特征点的显示文本（标注信息用，包含描述）
+function getLandmarkDisplayText(photoType, fullName) {
+    const landmarks = landmarkDefinitions[photoType];
+    if (!landmarks) return fullName;
+    
+    for (let i = 0; i < landmarks.length; i++) {
+        if (landmarks[i].fullName === fullName) {
+            // 如果有description，显示为"全称(描述)"，否则显示"全称 (缩写)"
+            if (landmarks[i].description) {
+                return fullName + '(' + landmarks[i].description + ')';
+            } else {
+                return fullName + ' (' + landmarks[i].abbreviation + ')';
+            }
+        }
+    }
+    return fullName; // 如果找不到，返回原名称
 }
 
 // 注意：formatFacialAnnotationInfo 函数已被 displayFacialAnnotationsByImage 和 displayFacialAnnotationsByType 替代
@@ -2120,7 +2270,9 @@ function drawAnnotationsPreview(canvas, img, annotations) {
         console.warn('解析attributes失败:', e);
       }
     }
-    var isCurve = drawMode === 'freehand' || (ann.points.length >= 2 && ann.points.length <= 10);
+    // 判断是否为曲线：只有当drawMode明确为'freehand'时才是曲线
+    // 如果drawMode为'polygon'或未设置，都按多边形处理
+    var isCurve = drawMode === 'freehand';
     
     ctx.strokeStyle = ann.color || '#FF0000';
     ctx.fillStyle = (ann.color || '#FF0000') + '30';  // 半透明填充
@@ -2424,7 +2576,9 @@ function drawAnnotations(canvas, img, annotations) {
         console.warn('解析attributes失败:', e);
       }
     }
-    var isCurve = drawMode === 'freehand' || (ann.points.length >= 2 && ann.points.length <= 10);
+    // 判断是否为曲线：只有当drawMode明确为'freehand'时才是曲线
+    // 如果drawMode为'polygon'或未设置，都按多边形处理
+    var isCurve = drawMode === 'freehand';
     
     ctx.strokeStyle = ann.color || '#FF0000';
     ctx.fillStyle = (ann.color || '#FF0000') + '30';  // 半透明填充

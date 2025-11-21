@@ -13,20 +13,32 @@ medical_record_bp = Blueprint('medical_record', __name__, url_prefix='')
 @login_required
 def annotate_medical_record(patient_id):
     """病历标注页面"""
-    if not require_annotator():
-        from flask import flash, redirect, url_for
-        flash('仅标注人或管理员可标注', 'danger')
-        return redirect(url_for('main.view_patient', patient_id=patient_id))
+    from flask import request
+    readonly = request.args.get('readonly', 'false').lower() == 'true'
+    
+    # 只读模式：允许审核人查看
+    if not readonly:
+        if not require_annotator():
+            from flask import flash, redirect, url_for
+            flash('仅标注人或管理员可标注', 'danger')
+            return redirect(url_for('main.view_patient', patient_id=patient_id))
+    else:
+        # 只读模式：检查是否为审核人或管理员
+        from app.utils.permissions import require_reviewer
+        if not require_reviewer():
+            from flask import flash, redirect, url_for
+            flash('仅审核人或管理员可查看', 'danger')
+            return redirect(url_for('main.review_dashboard'))
     
     from app.services.query_service import get_patient_by_id
     patient = get_patient_by_id(patient_id)
     if not patient.medical_record:
         from flask import flash, redirect, url_for
         flash('该病人没有病历图片', 'danger')
-        return redirect(url_for('main.view_patient', patient_id=patient_id))
+        return redirect(url_for('main.view_patient', patient_id=patient_id) if not readonly else url_for('main.review_dashboard'))
     
     medical_record = patient.medical_record
-    return render_template('medical_record.html', patient=patient, record=medical_record)
+    return render_template('medical_record.html', patient=patient, record=medical_record, readonly=readonly)
 
 
 @medical_record_bp.route('/patient/<int:patient_id>/medical_record/ocr', methods=['GET'])
@@ -62,9 +74,37 @@ def get_ocr_results(patient_id):
     
     # 判断处理状态
     status = 'completed'
-    if not medical_record.ocr_results and medical_record.created_at:
-        status = 'ocr_processing'
-    elif medical_record.ocr_results:
+    
+    # 检查OCR结果是否存在
+    if not medical_record.ocr_results:
+        # OCR结果不存在，检查是否还在处理中
+        if medical_record.created_at:
+            from datetime import datetime, timedelta
+            time_since_created = datetime.utcnow() - medical_record.created_at
+            # 如果创建时间在5分钟内，可能还在处理中
+            if time_since_created < timedelta(minutes=5):
+                status = 'ocr_processing'
+            else:
+                # 超过5分钟还没有OCR结果，可能处理失败或已完成但结果为空
+                status = 'completed'
+        else:
+            status = 'ocr_processing'
+    else:
+        # OCR结果存在，解析并检查是否有文字
+        ocr_results_list = []
+        has_ocr_text = False
+        try:
+            ocr_results_list = json.loads(medical_record.ocr_results)
+            if isinstance(ocr_results_list, list):
+                # 检查是否有任何OCR结果包含文字
+                has_ocr_text = any(
+                    isinstance(r, dict) and r.get('full_text', '').strip()
+                    for r in ocr_results_list
+                )
+        except:
+            pass
+        
+        # OCR已完成（无论是否有文字），检查大模型状态
         llm_status = medical_record.llm_processing_status or 'not_started'
         if llm_status == 'processing':
             status = 'llm_processing'
@@ -73,14 +113,9 @@ def get_ocr_results(patient_id):
         elif llm_status == 'completed' or medical_record.auto_filled_data:
             status = 'completed'
         elif llm_status == 'not_started':
-            ocr_results_list = []
-            if medical_record.ocr_results:
-                try:
-                    ocr_results_list = json.loads(medical_record.ocr_results)
-                except:
-                    pass
-            has_ocr_text = any(r.get('full_text') for r in ocr_results_list if isinstance(r, dict))
+            # 大模型未开始
             if has_ocr_text:
+                # 有OCR文字，检查是否刚完成OCR（可能在等待大模型处理）
                 from datetime import datetime, timedelta
                 if medical_record.created_at:
                     time_since_created = datetime.utcnow() - medical_record.created_at
@@ -88,6 +123,9 @@ def get_ocr_results(patient_id):
                         status = 'llm_processing'
                     else:
                         status = 'llm_failed'
+            else:
+                # 没有OCR文字，OCR已完成，不需要大模型处理
+                status = 'completed'
     
     return jsonify({
         'success': True,

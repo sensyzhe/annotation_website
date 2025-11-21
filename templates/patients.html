@@ -89,20 +89,20 @@
                         <div id="medical_images_preview" class="mt-2" style="min-height: 50px; border: 1px dashed #ddd; padding: 10px; background-color: #f9f9f9;"></div>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label">面部图片（可多选） <span class="text-danger">*</span></label>
+                        <label class="form-label">面部图片 <span class="text-danger">*</span></label>
                         <div class="mb-2">
-                            <label class="form-label small">正面照（可多选）</label>
-                            <input type="file" class="form-control form-control-sm" name="facial_frontal" accept="image/*" multiple id="facial_frontal_input">
+                            <label class="form-label small">正面照</label>
+                            <input type="file" class="form-control form-control-sm" name="facial_frontal" accept="image/*" id="facial_frontal_input">
                         </div>
                         <div class="mb-2">
-                            <label class="form-label small">侧面照（可多选）</label>
-                            <input type="file" class="form-control form-control-sm" name="facial_lateral" accept="image/*" multiple id="facial_lateral_input">
+                            <label class="form-label small">侧面照</label>
+                            <input type="file" class="form-control form-control-sm" name="facial_lateral" accept="image/*" id="facial_lateral_input">
                         </div>
                         <div class="mb-2">
-                            <label class="form-label small">微笑照（可多选）</label>
-                            <input type="file" class="form-control form-control-sm" name="facial_smile" accept="image/*" multiple id="facial_smile_input">
+                            <label class="form-label small">微笑照</label>
+                            <input type="file" class="form-control form-control-sm" name="facial_smile" accept="image/*" id="facial_smile_input">
                         </div>
-                        <small class="form-text text-muted">面部照片用于面部特征分析，每种类型可上传多张</small>
+                        <small class="form-text text-muted">面部照片用于面部特征分析，每种类型上传一张</small>
                         <div id="facial_images_preview" class="mt-2" style="min-height: 50px; border: 1px dashed #ddd; padding: 10px; background-color: #f9f9f9;"></div>
                     </div>
                 </div>
@@ -114,6 +114,39 @@
                         <div id="oral_images_preview" class="mt-2" style="min-height: 50px; border: 1px dashed #ddd; padding: 10px; background-color: #f9f9f9;"></div>
                     </div>
                 </div>
+                {% if current_user.is_admin() %}
+                <div class="row mb-3">
+                    <div class="col-12">
+                        <div class="card border-info">
+                            <div class="card-header bg-info text-white">
+                                <h6 class="mb-0"><i class="bi bi-floppy"></i> 测试样例上传（管理员功能）</h6>
+                            </div>
+                            <div class="card-body">
+                                <div class="mb-2">
+                                    <label class="form-label">选择测试样例</label>
+                                    <select class="form-select" id="test_sample_select">
+                                        <option value="">-- 请选择测试样例 --</option>
+                                    </select>
+                                </div>
+                                <div class="btn-group" role="group">
+                                    <button type="button" class="btn btn-info btn-sm" onclick="loadTestSamples()">
+                                        <i class="bi bi-arrow-clockwise"></i> 刷新列表
+                                    </button>
+                                    <button type="button" class="btn btn-success btn-sm" onclick="uploadTestSample()">
+                                        <i class="bi bi-upload"></i> 上传选中的测试样例
+                                    </button>
+                                    <button type="button" class="btn btn-danger btn-sm" onclick="deleteTestSample()">
+                                        <i class="bi bi-trash"></i> 删除选中的测试样例
+                                    </button>
+                                </div>
+                                <small class="form-text text-muted d-block mt-2">
+                                    上传测试样例将自动分配随机病历号（格式：TEST_YYYYMMDD_XXXXXXXX）
+                                </small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
                 <button type="submit" class="btn btn-primary" id="submitBtn">
                     <i class="bi bi-plus-circle"></i> 添加病人
                 </button>
@@ -687,7 +720,7 @@
                                     {% endif %}
                                 </p>
                                 <div class="d-grid gap-2">
-                                    <a href="{{ url_for('main.annotate_oral_image_new', patient_id=patient_group.patient.id) }}" class="btn btn-sm btn-danger">
+                                    <a href="{{ url_for('main.annotate_oral_unified', patient_id=patient_group.patient.id) }}" class="btn btn-sm btn-danger">
                                         <i class="bi bi-pencil-square"></i> 修改并重新提交
                                     </a>
                                     <a href="{{ url_for('main.view_patient', patient_id=patient_group.patient.id) }}" class="btn btn-sm btn-outline-secondary">
@@ -1845,6 +1878,7 @@ function copyOCRText(imageIndex) {
     }
 }
 
+
 // 备用复制函数（如果execCommand不支持）
 function fallbackCopyText(text) {
     const textArea = document.createElement("textarea");
@@ -1866,5 +1900,128 @@ function fallbackCopyText(text) {
     }
 }
 </script>
+{% endblock %}
+
+{% block extra_js %}
+{% if current_user.is_admin() %}
+<script>
+// 加载测试样例列表
+function loadTestSamples() {
+    $.ajax({
+        url: '/annotation/admin/test_sample/list',
+        type: 'GET',
+        success: function(response) {
+            if (response.success) {
+                var select = $('#test_sample_select');
+                select.empty();
+                select.append('<option value="">-- 请选择测试样例 --</option>');
+                response.test_samples.forEach(function(sample) {
+                    var text = sample.name;
+                    if (sample.description) {
+                        text += ' - ' + sample.description;
+                    }
+                    text += ' (病历:' + sample.image_counts.medical_records + 
+                            ', 正面:' + sample.image_counts.facial_frontal +
+                            ', 侧面:' + sample.image_counts.facial_lateral +
+                            ', 微笑:' + sample.image_counts.facial_smile +
+                            ', 口腔:' + sample.image_counts.intraoral + ')';
+                    select.append('<option value="' + sample.id + '">' + text + '</option>');
+                });
+            } else {
+                alert('加载测试样例列表失败: ' + response.message);
+            }
+        },
+        error: function() {
+            alert('加载测试样例列表失败，请重试');
+        }
+    });
+}
+
+// 上传测试样例
+function uploadTestSample() {
+    var testSampleId = $('#test_sample_select').val();
+    if (!testSampleId) {
+        alert('请先选择测试样例');
+        return;
+    }
+    
+    if (!confirm('确认上传选中的测试样例？系统将自动分配随机病历号。')) {
+        return;
+    }
+    
+    $.ajax({
+        url: '/annotation/admin/test_sample/upload',
+        type: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({
+            test_sample_id: testSampleId
+        }),
+        success: function(response) {
+            if (response.success) {
+                alert('测试样例上传成功！\n病历号: ' + response.internal_record_id + '\n病人ID: ' + response.patient_id);
+                // 刷新页面或跳转到病人详情页
+                window.location.href = '{{ url_for("main.view_patient", patient_id=0) }}'.replace('0', response.patient_id);
+            } else {
+                alert('上传失败: ' + response.message);
+            }
+        },
+        error: function(xhr) {
+            var message = '上传失败，请重试';
+            if (xhr.responseJSON && xhr.responseJSON.message) {
+                message = xhr.responseJSON.message;
+            }
+            alert(message);
+        }
+    });
+}
+
+// 删除测试样例
+function deleteTestSample() {
+    var testSampleId = $('#test_sample_select').val();
+    if (!testSampleId) {
+        alert('请先选择要删除的测试样例');
+        return;
+    }
+    
+    // 获取选中的测试样例名称
+    var selectedOption = $('#test_sample_select option:selected');
+    var sampleName = selectedOption.text().split(' (')[0]; // 获取名称部分
+    
+    if (!confirm('确认删除测试样例"' + sampleName + '"？\n此操作不可恢复！')) {
+        return;
+    }
+    
+    $.ajax({
+        url: '/annotation/admin/test_sample/delete',
+        type: 'POST',
+        contentType: 'application/json',
+        data: JSON.stringify({
+            test_sample_id: testSampleId
+        }),
+        success: function(response) {
+            if (response.success) {
+                alert('测试样例删除成功！');
+                // 刷新列表
+                loadTestSamples();
+            } else {
+                alert('删除失败: ' + response.message);
+            }
+        },
+        error: function(xhr) {
+            var message = '删除失败，请重试';
+            if (xhr.responseJSON && xhr.responseJSON.message) {
+                message = '删除失败: ' + xhr.responseJSON.message;
+            }
+            alert(message);
+        }
+    });
+}
+
+// 页面加载时自动加载测试样例列表
+$(document).ready(function() {
+    loadTestSamples();
+});
+</script>
+{% endif %}
 {% endblock %}
 

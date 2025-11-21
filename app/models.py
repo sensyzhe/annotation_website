@@ -543,3 +543,29 @@ class BugReport(db.Model):
     
     # 关系
     reporter = db.relationship('User', backref='bug_reports')
+
+class TestSample(db.Model):
+    """测试样例模型 - 用于保存和重用未标注的病人数据"""
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(200), nullable=False)  # 测试样例名称
+    description = db.Column(db.Text)  # 描述信息
+    
+    # 原始病人信息（JSON格式存储）
+    patient_data = db.Column(db.Text)  # JSON格式：存储病人的基本信息
+    
+    # 图片文件路径（JSON格式存储）
+    # 格式：{
+    #   "medical_records": ["path1", "path2"],
+    #   "facial_frontal": ["path1"],
+    #   "facial_lateral": ["path1"],
+    #   "facial_smile": ["path1"],
+    #   "intraoral": ["path1", "path2"]
+    # }
+    image_paths = db.Column(db.Text)  # JSON格式：存储所有图片的相对路径
+    
+    # 创建信息
+    created_by_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    
+    # 关系
+    created_by = db.relationship('User', backref='test_samples')

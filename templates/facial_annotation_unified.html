@@ -19,19 +19,44 @@
         border-radius: 8px;
         overflow: hidden;
         background: #f8f9fa;
+        padding: 10px;
+        min-height: 400px;
     }
     
     .facial-image {
         max-width: 100%;
         height: auto;
         display: block;
+        transition: transform 0.1s ease;
     }
     
     .facial-canvas {
         position: absolute;
-        top: 0;
-        left: 0;
+        top: 10px;
+        left: 10px;
         cursor: crosshair;
+        transition: transform 0.1s ease;
+    }
+    
+    .zoom-controls {
+        position: absolute;
+        top: 20px;
+        right: 20px;
+        z-index: 10;
+        background: rgba(255, 255, 255, 0.9);
+        border-radius: 6px;
+        padding: 8px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+    
+    .zoom-controls .btn-group {
+        display: flex;
+        gap: 4px;
+    }
+    
+    .zoom-controls .btn {
+        padding: 4px 8px;
+        font-size: 12px;
     }
     
     .sidebar {
@@ -168,6 +193,22 @@
                                 </div>
                                 <div class="col-md-9 text-center" style="background: #f8f9fa;">
                                     <div class="image-tab-content" id="frontal-image-container">
+                                        <div class="zoom-controls">
+                                            <div class="btn-group" role="group">
+                                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-out" title="缩小">
+                                                    <i class="bi bi-zoom-out"></i>
+                                                </button>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-reset" title="重置">
+                                                    <span class="zoom-level">100%</span>
+                                                </button>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-in" title="放大">
+                                                    <i class="bi bi-zoom-in"></i>
+                                                </button>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-fit" title="适应窗口">
+                                                    <i class="bi bi-arrows-angle-contract"></i>
+                                                </button>
+                                            </div>
+                                        </div>
                                         <img src="{{ url_for('static', filename=frontal_images[0].image_path) }}" 
                                              class="facial-image" id="frontal-image" alt="正面照">
                                         <canvas class="facial-canvas" id="frontal-canvas"></canvas>
@@ -203,6 +244,22 @@
                                 </div>
                                 <div class="col-md-9 text-center" style="background: #f8f9fa;">
                                     <div class="image-tab-content" id="lateral-image-container">
+                                        <div class="zoom-controls">
+                                            <div class="btn-group" role="group">
+                                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-out" title="缩小">
+                                                    <i class="bi bi-zoom-out"></i>
+                                                </button>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-reset" title="重置">
+                                                    <span class="zoom-level">100%</span>
+                                                </button>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-in" title="放大">
+                                                    <i class="bi bi-zoom-in"></i>
+                                                </button>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-fit" title="适应窗口">
+                                                    <i class="bi bi-arrows-angle-contract"></i>
+                                                </button>
+                                            </div>
+                                        </div>
                                         <img src="{{ url_for('static', filename=lateral_images[0].image_path) }}" 
                                              class="facial-image" id="lateral-image" alt="侧面照">
                                         <canvas class="facial-canvas" id="lateral-canvas"></canvas>
@@ -238,6 +295,22 @@
                                 </div>
                                 <div class="col-md-9 text-center" style="background: #f8f9fa;">
                                     <div class="image-tab-content" id="smile-image-container">
+                                        <div class="zoom-controls">
+                                            <div class="btn-group" role="group">
+                                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-out" title="缩小">
+                                                    <i class="bi bi-zoom-out"></i>
+                                                </button>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-reset" title="重置">
+                                                    <span class="zoom-level">100%</span>
+                                                </button>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-in" title="放大">
+                                                    <i class="bi bi-zoom-in"></i>
+                                                </button>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-fit" title="适应窗口">
+                                                    <i class="bi bi-arrows-angle-contract"></i>
+                                                </button>
+                                            </div>
+                                        </div>
                                         <img src="{{ url_for('static', filename=smile_images[0].image_path) }}" 
                                              class="facial-image" id="smile-image" alt="微笑照">
                                         <canvas class="facial-canvas" id="smile-canvas"></canvas>
@@ -254,7 +327,8 @@
                             <strong>操作说明：</strong>
                             <i class="bi bi-cursor"></i> 点击图片标记特征点 | 
                             <i class="bi bi-pencil"></i> 填写右侧表单 |
-                            <i class="bi bi-trash"></i> 点击特征点可删除
+                            <i class="bi bi-trash"></i> 点击特征点可删除 |
+                            <i class="bi bi-zoom-in"></i> 按住 <kbd>Ctrl</kbd> + 滚轮可以缩放图片
                         </small>
                     </div>
                 </div>
@@ -342,6 +416,23 @@ $(document).ready(function() {
         if (confirm('确认完成此患者的所有面部图片标注吗？完成后将提交审核。')) {
             window.facialAnnotation.completeAnnotation();
         }
+    });
+    
+    // 缩放控制按钮
+    $(document).on('click', '.btn-zoom-in', function() {
+        window.facialAnnotation.zoomIn();
+    });
+    
+    $(document).on('click', '.btn-zoom-out', function() {
+        window.facialAnnotation.zoomOut();
+    });
+    
+    $(document).on('click', '.btn-zoom-reset', function() {
+        window.facialAnnotation.zoomReset();
+    });
+    
+    $(document).on('click', '.btn-zoom-fit', function() {
+        window.facialAnnotation.zoomFit();
     });
     
     // AI识别按钮已移除，所有识别在图片上传时自动完成

@@ -237,9 +237,12 @@ def create_patient():
         # 后台异步执行OCR识别（不阻塞上传响应）
         def background_ocr_task(record_id, image_paths_list):
             """后台OCR任务"""
-            print(f"[OCR后台任务] 开始处理病历ID: {record_id}, 共{len(image_paths_list)}张图片")
+            print(f"[OCR后台任务] ========== 任务开始 ==========")
+            print(f"[OCR后台任务] 病历ID: {record_id}, 图片数量: {len(image_paths_list)}")
+            print(f"[OCR后台任务] 图片路径列表: {image_paths_list}")
             try:
                 with current_app.app_context():
+                    print(f"[OCR后台任务] ✅ 应用上下文已获取")
                     from app.models import MedicalRecord
                     from app.ocr_utils import extract_text_from_image
                     
@@ -415,15 +418,30 @@ def create_patient():
                 print(f"[OCR后台任务] ❌ 后台OCR任务出错: {type(e).__name__}: {e}")
                 import traceback
                 print(f"[OCR后台任务] 错误堆栈:\n{traceback.format_exc()}")
+            finally:
+                print(f"[OCR后台任务] ========== 任务结束 ==========")
         
         # 启动后台OCR任务
-        ocr_thread = threading.Thread(
-            target=copy_current_request_context(background_ocr_task),
-            args=(medical_record.id, medical_paths),
-            daemon=True
-        )
-        ocr_thread.start()
-        print(f"[上传] 后台OCR任务已启动（线程ID: {ocr_thread.ident}），不阻塞上传响应")
+        print(f"[上传] 准备启动OCR后台任务，病历ID: {medical_record.id}, 图片数量: {len(medical_paths)}")
+        try:
+            from flask import copy_current_request_context
+            ocr_thread = threading.Thread(
+                target=copy_current_request_context(background_ocr_task),
+                args=(medical_record.id, medical_paths),
+                daemon=False  # 改为False，确保线程不会在主进程退出时被终止
+            )
+            ocr_thread.start()
+            print(f"[上传] ✅ 后台OCR任务已启动（线程ID: {ocr_thread.ident}, 线程名: {ocr_thread.name}），不阻塞上传响应")
+        except Exception as thread_error:
+            print(f"[上传] ❌ 启动OCR线程失败: {type(thread_error).__name__}: {thread_error}")
+            import traceback
+            print(f"[上传] 线程启动错误堆栈:\n{traceback.format_exc()}")
+            # 如果线程启动失败，尝试同步执行（作为后备方案）
+            print(f"[上传] ⚠️ 尝试同步执行OCR任务作为后备方案...")
+            try:
+                background_ocr_task(medical_record.id, medical_paths)
+            except Exception as sync_error:
+                print(f"[上传] ❌ 同步执行OCR任务也失败: {type(sync_error).__name__}: {sync_error}")
         
         response_data = {
             'success': True,

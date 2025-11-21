@@ -8,17 +8,21 @@
         position: relative;
         display: inline-block;
         max-width: 100%;
+        padding: 10px;
+        min-height: 400px;
     }
     #oralImage {
         max-width: 100%;
         height: auto;
         display: block;
+        transition: transform 0.1s ease;
     }
     #canvas {
         position: absolute;
-        top: 0;
-        left: 0;
+        top: 10px;
+        left: 10px;
         cursor: crosshair;
+        transition: transform 0.1s ease;
     }
     .tool-button {
         margin: 5px;
@@ -27,6 +31,27 @@
         background-color: #0d6efd !important;
         color: white !important;
         border-color: #0d6efd !important;
+    }
+    
+    .zoom-controls {
+        position: absolute;
+        top: 20px;
+        right: 20px;
+        z-index: 10;
+        background: rgba(255, 255, 255, 0.9);
+        border-radius: 6px;
+        padding: 8px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+    
+    .zoom-controls .btn-group {
+        display: flex;
+        gap: 4px;
+    }
+    
+    .zoom-controls .btn {
+        padding: 4px 8px;
+        font-size: 12px;
     }
 </style>
 {% endblock %}
@@ -97,9 +122,26 @@
                     <div class="alert alert-info py-2 mb-3">
                         <strong><i class="bi bi-info-circle"></i> 操作说明：</strong><br>
                         <i class="bi bi-shapes"></i> <strong>多边形标注</strong>：左键点击画布添加顶点，右键完成多边形<br>
-                        <i class="bi bi-pencil"></i> <strong>曲线绘制</strong>：点击多个点，自动用曲线连接，右键完成
+                        <i class="bi bi-pencil"></i> <strong>曲线绘制</strong>：点击多个点，自动用曲线连接，右键完成<br>
+                        <i class="bi bi-zoom-in"></i> <strong>缩放图片</strong>：按住 <kbd>Ctrl</kbd> + 滚轮可以缩放图片
                     </div>
                     <div id="imageContainer">
+                        <div class="zoom-controls">
+                            <div class="btn-group" role="group">
+                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-out" title="缩小">
+                                    <i class="bi bi-zoom-out"></i>
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-reset" title="重置">
+                                    <span class="zoom-level">100%</span>
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-in" title="放大">
+                                    <i class="bi bi-zoom-in"></i>
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary btn-zoom-fit" title="适应窗口">
+                                    <i class="bi bi-arrows-angle-contract"></i>
+                                </button>
+                            </div>
+                        </div>
                         <img src="{{ url_for('static', filename=oral_image.image_path) }}" id="oralImage" alt="口腔图片">
                         <canvas id="canvas"></canvas>
                     </div>
@@ -210,11 +252,20 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{{ url_for('static', filename='js/oral_annotation.js') }}"></script>
 <script>
 $(document).ready(function() {
+    // 初始化标注系统
+    var image = document.getElementById('oralImage');
     var canvas = document.getElementById('canvas');
-    var ctx = canvas.getContext('2d');
-    var img = document.getElementById('oralImage');
+    
+    if (image && canvas) {
+        window.oralAnnotation = new OralAnnotationSystem(image, canvas);
+    }
+    
+    // 保留旧代码以兼容（如果需要）
+    var ctx = canvas ? canvas.getContext('2d') : null;
+    var img = image;
     var imageContainer = document.getElementById('imageContainer');
     
     var annotations = [];
@@ -696,8 +747,20 @@ $(document).ready(function() {
         ctx.fillStyle = (ann.color || '#FF0000') + '30';  // 半透明填充
         ctx.lineWidth = isSelected ? 4 : 3;
         
-        // 判断是曲线还是多边形
-        var isCurve = ann.drawMode === 'freehand' || (ann.points.length >= 2 && ann.points.length <= 10);
+        // 判断是曲线还是多边形（优先使用drawMode属性）
+        var drawMode = ann.drawMode;
+        // 如果drawMode在attributes中，尝试读取
+        if (!drawMode && ann.attributes) {
+            try {
+                var attrs = typeof ann.attributes === 'string' ? JSON.parse(ann.attributes) : ann.attributes;
+                drawMode = attrs.drawMode;
+            } catch(e) {
+                console.warn('解析attributes失败:', e);
+            }
+        }
+        // 判断是否为曲线：只有当drawMode明确为'freehand'时才是曲线
+        // 如果drawMode为'polygon'或未设置，都按多边形处理
+        var isCurve = drawMode === 'freehand';
         
         if (isCurve) {
             // 绘制曲线（闭合）
@@ -892,6 +955,23 @@ $(document).ready(function() {
             updateAnnotationsList();
             alert('已清除所有标注（未保存）');
         }
+    });
+    
+    // 缩放控制按钮
+    $('.btn-zoom-in').click(function() {
+        window.oralAnnotation.zoomIn();
+    });
+    
+    $('.btn-zoom-out').click(function() {
+        window.oralAnnotation.zoomOut();
+    });
+    
+    $('.btn-zoom-reset').click(function() {
+        window.oralAnnotation.zoomReset();
+    });
+    
+    $('.btn-zoom-fit').click(function() {
+        window.oralAnnotation.zoomFit();
     });
     
 });

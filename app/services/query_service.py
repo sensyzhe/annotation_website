@@ -11,37 +11,64 @@ def get_patients_by_uploader(uploader_id):
 
 
 def get_pending_medical_records():
-    """获取所有待标注的病历（只返回大模型处理完成的病历）"""
+    """获取所有待标注的病历（包括识别成功和识别失败的情况）
+    
+    修改逻辑：只要没有标注者，就应该显示在待标注列表中。
+    不再要求必须等待大模型处理完成，因为：
+    1. 没有文字的病历不会调用大模型，应该立即显示
+    2. 大模型处理可能需要较长时间，用户可以先查看OCR结果
+    3. 即使大模型处理失败，也需要人工标注
+    """
     from sqlalchemy import or_, and_
-    return MedicalRecord.query.filter(
-        MedicalRecord.annotator_id.is_(None),
-        # 只返回大模型处理完成的病历，或者不需要大模型处理的情况
-        or_(
-            # 情况1：大模型处理状态为completed（处理完成）
-            MedicalRecord.llm_processing_status == 'completed',
-            # 情况2：没有OCR结果，说明不需要大模型处理
-            and_(
-                MedicalRecord.ocr_results.is_(None),
-                or_(
-                    MedicalRecord.llm_processing_status.is_(None),
-                    MedicalRecord.llm_processing_status == 'not_started'
-                )
-            ),
-            # 情况3：OCR结果为空字符串，说明不需要大模型处理
-            and_(
-                MedicalRecord.ocr_results == '',
-                or_(
-                    MedicalRecord.llm_processing_status.is_(None),
-                    MedicalRecord.llm_processing_status == 'not_started'
-                )
-            ),
-            # 情况4：大模型处理状态为None且没有OCR结果（未启用大模型功能）
-            and_(
-                MedicalRecord.llm_processing_status.is_(None),
-                MedicalRecord.ocr_results.is_(None)
-            )
-        )
+    import json
+    
+    # 查询所有没有标注者的病历
+    all_records = MedicalRecord.query.filter(
+        MedicalRecord.annotator_id.is_(None)
     ).order_by(MedicalRecord.created_at.desc()).all()
+    
+    # 过滤出应该显示的病历
+    pending_records = []
+    for record in all_records:
+        # 检查OCR结果是否为空（没有文字）
+        has_text = False
+        if record.ocr_results:
+            try:
+                ocr_results = json.loads(record.ocr_results)
+                if isinstance(ocr_results, list):
+                    # 检查是否有任何OCR结果包含文字
+                    has_text = any(
+                        isinstance(r, dict) and r.get('full_text', '').strip()
+                        for r in ocr_results
+                    )
+                elif isinstance(ocr_results, str):
+                    has_text = bool(ocr_results.strip())
+            except:
+                # 如果解析失败，假设有内容
+                has_text = bool(record.ocr_results.strip() if record.ocr_results else False)
+        
+        # 如果OCR结果为空（没有文字），无论大模型状态如何，都应该显示
+        if not has_text:
+            pending_records.append(record)
+            continue
+        
+        # 如果OCR结果有文字，检查大模型处理状态
+        llm_status = record.llm_processing_status
+        
+        # 以下情况都应该显示：
+        # 1. 大模型处理完成
+        # 2. 大模型处理失败
+        # 3. 大模型正在处理中（用户可以先查看OCR结果）
+        # 4. 大模型未开始或状态为None（可能是刚完成OCR，还没开始处理）
+        if (llm_status == 'completed' or 
+            llm_status == 'failed' or 
+            llm_status == 'processing' or 
+            llm_status is None or 
+            llm_status == 'not_started'):
+            pending_records.append(record)
+            continue
+    
+    return pending_records
 
 
 def get_pending_oral_images():
@@ -50,6 +77,7 @@ def get_pending_oral_images():
     在查询时自动处理pending状态的面部图片（最可靠的方法）
     """
     from sqlalchemy import or_
+    from app import db
     
     # 先查询pending状态的面部图片并自动处理
     try:
@@ -66,6 +94,8 @@ def get_pending_oral_images():
             print(f'[待标注查询] 发现 {len(pending_facial)} 张pending面部图片，开始自动处理...')
             for img in pending_facial:
                 try:
+                    # 确保在数据库会话中处理
+                    db.session.refresh(img)
                     result = auto_process_facial_image(img.id)
                     if result:
                         print(f'[待标注查询] ✅ 图片 {img.id} 处理成功')
@@ -73,26 +103,47 @@ def get_pending_oral_images():
                         print(f'[待标注查询] ❌ 图片 {img.id} 处理失败')
                 except Exception as e:
                     print(f'[待标注查询] ⚠️ 图片 {img.id} 处理异常: {e}')
+                    import traceback
+                    traceback.print_exc()
+                    # 确保数据库会话正常
+                    try:
+                        db.session.rollback()
+                    except:
+                        pass
     except Exception as e:
         print(f'[待标注查询] ⚠️ 自动处理pending图片时出错: {e}')
+        import traceback
+        traceback.print_exc()
+        # 确保数据库会话正常
+        try:
+            db.session.rollback()
+        except:
+            pass
     
     # 查询所有待标注图片
-    result = OralImage.query.filter(
-        OralImage.annotator_id.is_(None),
-        OralImage.is_completed.is_(False)  # 排除已完成的图片
-    ).order_by(OralImage.created_at.desc()).all()
-    
-    # 调试信息
-    facial_count = len([img for img in result if img.image_type == 'facial'])
-    intraoral_count = len([img for img in result if img.image_type == 'intraoral'])
-    processing_count = len([img for img in result if img.image_type == 'facial' and img.ai_processing_status == 'processing'])
-    pending_count = len([img for img in result if img.image_type == 'facial' and img.ai_processing_status == 'pending'])
-    completed_count = len([img for img in result if img.image_type == 'facial' and img.ai_processing_status == 'completed'])
-    
-    print(f'[待标注查询] 返回 {len(result)} 张图片（面部: {facial_count}, 口腔内: {intraoral_count}）')
-    print(f'  [面部图片状态] processing: {processing_count}, pending: {pending_count}, completed: {completed_count}')
-    
-    return result
+    try:
+        result = OralImage.query.filter(
+            OralImage.annotator_id.is_(None),
+            OralImage.is_completed.is_(False)  # 排除已完成的图片
+        ).order_by(OralImage.created_at.desc()).all()
+        
+        # 调试信息
+        facial_count = len([img for img in result if img.image_type == 'facial'])
+        intraoral_count = len([img for img in result if img.image_type == 'intraoral'])
+        processing_count = len([img for img in result if img.image_type == 'facial' and img.ai_processing_status == 'processing'])
+        pending_count = len([img for img in result if img.image_type == 'facial' and img.ai_processing_status == 'pending'])
+        completed_count = len([img for img in result if img.image_type == 'facial' and img.ai_processing_status == 'completed'])
+        
+        print(f'[待标注查询] 返回 {len(result)} 张图片（面部: {facial_count}, 口腔内: {intraoral_count}）')
+        print(f'  [面部图片状态] processing: {processing_count}, pending: {pending_count}, completed: {completed_count}')
+        
+        return result
+    except Exception as e:
+        print(f'[待标注查询] ❌ 查询待标注图片时出错: {e}')
+        import traceback
+        traceback.print_exc()
+        # 返回空列表而不是抛出异常
+        return []
 
 
 def group_pending_images_by_patient(pending_images):
