@@ -222,11 +222,11 @@
                     <div class="mb-3">
                         <label class="form-label">绘制模式</label>
                         <div class="btn-group w-100" role="group">
-                            <input type="radio" class="btn-check" name="drawMode" id="polygonMode" value="polygon" checked>
+                            <input type="radio" class="btn-check" name="drawMode" id="polygonMode" value="polygon">
                             <label class="btn btn-outline-primary" for="polygonMode">
                                 <i class="bi bi-shapes"></i> 多边形
                             </label>
-                            <input type="radio" class="btn-check" name="drawMode" id="freehandMode" value="freehand">
+                            <input type="radio" class="btn-check" name="drawMode" id="freehandMode" value="freehand" checked>
                             <label class="btn btn-outline-primary" for="freehandMode">
                                 <i class="bi bi-pencil"></i> 曲线绘制
                             </label>
@@ -272,7 +272,7 @@ $(document).ready(function() {
     var currentColor = '#FF0000';
     
     // 绘制模式
-    var drawMode = 'polygon'; // 'polygon' 或 'freehand'
+    var drawMode = 'freehand'; // 'polygon' 或 'freehand'
     
     // 多边形绘制相关
     var isDrawingPolygon = false;

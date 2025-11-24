@@ -145,7 +145,7 @@ function OralAnnotationSystem(config) {
     this.selectedAnnotationIndex = -1;
     
     // 绘制模式和状态
-    this.drawMode = 'polygon'; // 'polygon' 或 'freehand'
+    this.drawMode = 'freehand'; // 'polygon' 或 'freehand'
     this.isDrawing = false;
     this.currentPoints = [];
     this.currentPath = []; // 曲线绘制路径
@@ -281,6 +281,8 @@ OralAnnotationSystem.prototype.handleMouseDown = function(e) {
     if (this.drawMode === 'polygon') {
         // 多边形模式
         if (!this.isDrawing) {
+            // 开始新的绘制时，清除选中状态，避免影响上一个标注
+            this.selectedAnnotationIndex = -1;
             this.isDrawing = true;
             this.currentPoints = [coords];
         } else {
@@ -291,6 +293,8 @@ OralAnnotationSystem.prototype.handleMouseDown = function(e) {
     } else if (this.drawMode === 'freehand') {
         // 曲线绘制模式（类似PPT的曲线功能：点击多个点，自动用曲线连接）
         if (!this.isDrawing) {
+            // 开始新的绘制时，清除选中状态，避免影响上一个标注
+            this.selectedAnnotationIndex = -1;
             this.isDrawing = true;
             this.currentPath = [coords];
         } else {
@@ -735,10 +739,11 @@ OralAnnotationSystem.prototype.finishDrawing = function() {
     };
     
     this.annotations.push(annotation);
-    // 自动选中新创建的标注，这样用户修改表单时能自动更新
-    this.selectedAnnotationIndex = this.annotations.length - 1;
+    // 完成绘制后，清除选中状态，避免影响下一个标注的绘制
+    this.selectedAnnotationIndex = -1;
     this.resetDrawing();
     this.updateAnnotationsList();
+    this.redrawCanvas();  // 重绘以确保取消选中状态的显示
     // 不清空备注，保留以便用户继续编辑
 };
 
@@ -1137,20 +1142,24 @@ OralAnnotationSystem.prototype.selectAnnotation = function(index) {
     $('.annotation-type-btn').removeClass('active');
     $('.annotation-type-btn[data-type="' + selectedAnn.annotation_type + '"]').addClass('active');
     
-    // 更新属性面板
+    // 更新属性面板（这会重新生成表单并绑定事件监听器）
     this.updateAttributesPanel();
     
-    // 填充表单数据
-    if (selectedAnn.attributes) {
-        this.fillFormData(selectedAnn.attributes);
-    }
-    
-    // 填充备注
-    if (selectedAnn.notes) {
-        $('#annotationNotes').val(selectedAnn.notes);
-    } else {
-        $('#annotationNotes').val('');
-    }
+    // 延迟填充表单数据，确保事件监听器已绑定
+    var self = this;
+    setTimeout(function() {
+        // 填充表单数据
+        if (selectedAnn.attributes) {
+            self.fillFormData(selectedAnn.attributes);
+        }
+        
+        // 填充备注
+        if (selectedAnn.notes) {
+            $('#annotationNotes').val(selectedAnn.notes);
+        } else {
+            $('#annotationNotes').val('');
+        }
+    }, 150);  // 延迟时间要大于updateAttributesPanel中的setTimeout(100)
     
     // 更新工具指示器
     this.updateToolIndicator();
@@ -1251,6 +1260,9 @@ OralAnnotationSystem.prototype.fillFormData = function(attributes) {
         return;
     }
     
+    // 临时禁用事件监听，避免填充时触发更新
+    form.find('input, select, textarea').off('change.annotationUpdate input.annotationUpdate');
+    
     // 填充表单字段
     for (var name in attributes) {
         var value = attributes[name];
@@ -1292,6 +1304,14 @@ OralAnnotationSystem.prototype.fillFormData = function(attributes) {
         }
         if (self.currentAnnotationType === 'dentition') {
             self.updateDentitionFormFields();
+        }
+        
+        // 重新绑定事件监听器（在updateAttributesPanel中会重新绑定，这里确保绑定）
+        // 注意：updateAttributesPanel已经在selectAnnotation中被调用，所以这里不需要重复绑定
+        // 但为了确保，我们可以在这里也绑定一次
+        if (self.selectedAnnotationIndex >= 0 && 
+            self.selectedAnnotationIndex < self.annotations.length) {
+            // 事件监听器会在updateAttributesPanel的setTimeout中绑定，这里不需要重复
         }
     }, 100);
 };
@@ -1586,29 +1606,53 @@ OralAnnotationSystem.prototype.updateAttributesPanel = function() {
         var form = $(formId);
         if (form.length > 0) {
             // 移除之前的事件监听，避免重复绑定
-            form.find('input, select, textarea').off('change.annotationUpdate');
-            // 添加新的事件监听
-            form.find('input, select, textarea').on('change.annotationUpdate', function() {
+            form.find('input, select, textarea').off('change.annotationUpdate input.annotationUpdate');
+            
+            // 定义更新函数
+            var updateAnnotationData = function() {
                 // 如果当前有选中的标注，且标注类型匹配，自动更新标注属性
                 if (self.selectedAnnotationIndex >= 0 && 
                     self.selectedAnnotationIndex < self.annotations.length &&
                     self.annotations[self.selectedAnnotationIndex].annotation_type === self.currentAnnotationType) {
+                    
                     var updatedAttributes = self.collectAttributes();
-                    if (updatedAttributes) {
+                    if (updatedAttributes !== null && updatedAttributes !== undefined) {
+                        // 立即更新标注的属性
                         self.annotations[self.selectedAnnotationIndex].attributes = updatedAttributes;
+                        
                         // 更新牙位
                         if (updatedAttributes.tooth_position) {
                             self.annotations[self.selectedAnnotationIndex].tooth_position = updatedAttributes.tooth_position;
                         }
+                        
                         // 更新备注
                         var notes = $('#annotationNotes').val();
                         if (notes !== undefined && notes !== null) {
                             self.annotations[self.selectedAnnotationIndex].notes = notes;
                         }
+                        
+                        console.log('[实时更新] 标注索引:', self.selectedAnnotationIndex, '属性:', updatedAttributes);
+                        
                         // 更新标注列表显示
                         self.updateAnnotationsList();
+                        
+                        // 重绘画布以反映更新
+                        self.redrawCanvas();
                     }
                 }
+            };
+            
+            // 为所有表单字段添加change和input事件监听（实时更新）
+            form.find('input, select, textarea').on('change.annotationUpdate input.annotationUpdate', function() {
+                updateAnnotationData();
+            });
+            
+            // 为checkbox和radio添加click事件监听（确保立即响应）
+            form.find('input[type="checkbox"], input[type="radio"]').on('click.annotationUpdate', function() {
+                // 延迟执行，确保值已更新
+                setTimeout(function() {
+                    updateAnnotationData();
+                }, 10);
             });
             
             // 为备注字段添加input事件监听（实时更新）
@@ -1618,6 +1662,9 @@ OralAnnotationSystem.prototype.updateAttributesPanel = function() {
                     self.annotations[self.selectedAnnotationIndex].annotation_type === self.currentAnnotationType) {
                     var notes = $(this).val();
                     self.annotations[self.selectedAnnotationIndex].notes = notes || '';
+                    console.log('[实时更新] 备注:', notes);
+                    // 更新标注列表显示
+                    self.updateAnnotationsList();
                 }
             });
         }
